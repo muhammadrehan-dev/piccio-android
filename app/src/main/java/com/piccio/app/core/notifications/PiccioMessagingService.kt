@@ -1,0 +1,271 @@
+package com.piccio.app.core.notifications
+
+import android.util.Log
+import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
+import com.piccio.app.PiccioApplication
+import com.piccio.app.core.config.AppConfig
+import com.piccio.app.data.model.CallType
+import com.piccio.app.data.model.PiccioJson
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import java.net.URLEncoder
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Native in-process Firebase Cloud Messaging service.
+ * Zero Flutter isolate overhead — wakes up directly inside the Android process:
+ * - `type == "incoming_call"`: displays native Android CallStyle full-screen incoming call UI
+ * - `type == "new_message"`: opens short-lived authenticated `/ws` (refreshing expired JWT if
+ *   needed), decrypts flushed `offline_messages`, saves to SQLCipher, sends `message.ack`,
+ *   and posts decrypted local notifications.
+ */
+class PiccioMessagingService : FirebaseMessagingService() {
+
+    override fun onNewToken(token: String) {
+        super.onNewToken(token)
+        Log.i(TAG, "FCM token refreshed (${token.take(16)}...)")
+        val container = (applicationContext as? PiccioApplication)?.container ?: return
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { container.authRepo.updatePushToken(token) }
+        }
+    }
+
+    override fun onMessageReceived(message: RemoteMessage) {
+        super.onMessageReceived(message)
+        val data = message.data
+        Log.i(TAG, "FCM data received: $data")
+        val type = data["type"] ?: return
+        val container = (applicationContext as? PiccioApplication)?.container ?: return
+
+        runBlocking(Dispatchers.IO) {
+            when (type) {
+                "incoming_call" -> handleIncomingCallWakeup(container, data)
+                "new_message" -> handleNewMessageWakeup(container, data)
+                "friend_request", "friend.request" -> handleFriendWakeup(container, data, accepted = false)
+                "friend_accepted", "friend.accepted" -> handleFriendWakeup(container, data, accepted = true)
+            }
+        }
+    }
+
+    private suspend fun handleFriendWakeup(
+        container: com.piccio.app.core.di.AppContainer,
+        data: Map<String, String>,
+        accepted: Boolean,
+    ) {
+        val fromUserId = data["from_user_id"] ?: data["user_id"] ?: data["sender_user_id"]
+        val contact = fromUserId?.let { runCatching { container.db.getContact(it) }.getOrNull() }
+        val displayName = data["from_display_name"]?.takeIf { it.isNotBlank() }
+            ?: data["display_name"]?.takeIf { it.isNotBlank() }
+            ?: data["from_username"]?.takeIf { it.isNotBlank() }
+            ?: data["username"]?.takeIf { it.isNotBlank() }
+            ?: contact?.bestName
+            ?: "Someone"
+        val avatarUrl = data["from_avatar_url"]?.takeIf { it.isNotBlank() }
+            ?: data["avatar_url"]?.takeIf { it.isNotBlank() }
+            ?: contact?.avatarUrl
+
+        runCatching { container.socialRepo.refreshFriendRequests() }
+        if (accepted) {
+            runCatching { container.socialRepo.refreshFriends() }
+        }
+
+        val title = if (accepted) "Friend Request Accepted" else "New Friend Request"
+        val body = if (accepted) {
+            "$displayName accepted your friend request"
+        } else {
+            "$displayName sent you a friend request"
+        }
+        container.notifications.showFriendNotification(
+            title = title,
+            body = body,
+            avatarUrl = avatarUrl,
+            userId = fromUserId,
+        )
+    }
+
+    private suspend fun handleIncomingCallWakeup(
+        container: com.piccio.app.core.di.AppContainer,
+        data: Map<String, String>,
+    ) {
+        val callId = data["call_id"] ?: return
+        val callerUserId = data["caller_user_id"]
+            ?: data["from_user_id"]
+            ?: data["caller_id"]
+            ?: data["sender_user_id"]
+            ?: return
+        val callType = CallType.fromString(data["call_type"])
+        val groupId = data["group_id"]?.takeIf { it.isNotBlank() }
+
+        val contact = runCatching { container.db.getContact(callerUserId) }.getOrNull()
+        val group = if (groupId != null) {
+            runCatching { container.db.getGroup(groupId) }.getOrNull()
+        } else {
+            null
+        }
+        val title = group?.name ?: contact?.bestName ?: "Piccio Caller"
+
+        container.callEngine.registerIncomingCallFromPush(
+            callId = callId,
+            callerUserId = callerUserId,
+            callType = callType,
+            groupId = groupId,
+            callerName = title,
+        )
+        container.notifications.showIncomingCallNotification(
+            callId = callId,
+            callerName = title,
+            callerUserId = callerUserId,
+            callType = callType,
+            groupId = groupId,
+        )
+    }
+
+    private suspend fun handleNewMessageWakeup(
+        container: com.piccio.app.core.di.AppContainer,
+        data: Map<String, String>,
+    ) {
+        // If we are in the foreground and the server still sent us an FCM wakeup,
+        // our device_id is missing or stale in the server's ws_registry. Force-reconnect
+        // the SINGLE main WebSocket so it re-registers cleanly and flushes all offline messages.
+        if (container.chatEngine.isAppInForeground) {
+            Log.i(TAG, "Foreground FCM new_message wakeup -> forcing main WS reconnect")
+            container.wsClient.forceReconnect()
+            return
+        }
+
+        // If main WebSocket is already active in background, force-reconnect it rather than
+        // opening a second competing socket that would kick our device_id out of ws_registry on close.
+        if (container.wsClient.isConnected) {
+            Log.i(TAG, "Background FCM new_message with active main WS -> reconnecting main WS")
+            container.wsClient.forceReconnect()
+            return
+        }
+
+        val senderHint = data["sender_user_id"]
+        val groupHint = data["group_id"]?.takeIf { it.isNotBlank() }
+
+        val shownCount = syncOfflineMessagesOnce(container)
+        if (shownCount == 0) {
+            val title = when {
+                groupHint != null -> runCatching { container.db.getGroup(groupHint)?.name }.getOrNull()
+                senderHint != null -> runCatching { container.db.getContact(senderHint)?.bestName }.getOrNull()
+                else -> null
+            } ?: "Piccio"
+            container.notifications.showMessageNotification(
+                title = title,
+                body = "New encrypted message",
+                conversationId = groupHint?.let { "group:$it" } ?: senderHint?.let { "dm:$it" },
+            )
+        }
+    }
+
+    private suspend fun syncOfflineMessagesOnce(
+        container: com.piccio.app.core.di.AppContainer,
+    ): Int {
+        val shown = AtomicInteger(0)
+
+        suspend fun attemptWithToken(token: String): Boolean {
+            val done = CompletableDeferred<Boolean>()
+            val encoded = URLEncoder.encode(token, "UTF-8")
+            val req = Request.Builder()
+                .url("${AppConfig.WS_BASE_URL}?token=$encoded")
+                .header("Authorization", "Bearer $token")
+                .build()
+
+            val scope = CoroutineScope(Dispatchers.IO)
+            var idleJob: Job? = null
+            var opened = false
+            var socketRef: WebSocket? = null
+            val activeJobs = java.util.concurrent.CopyOnWriteArrayList<Job>()
+
+            fun resetIdle() {
+                idleJob?.cancel()
+                idleJob = scope.launch {
+                    delay(2_200L)
+                    done.complete(true)
+                }
+            }
+
+            socketRef = container.apiClient.httpClient.newWebSocket(
+                req,
+                object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
+                        opened = true
+                        resetIdle()
+                    }
+
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        resetIdle()
+                        val job = scope.launch {
+                            runCatching {
+                                val obj = PiccioJson.parseToJsonElement(text) as? JsonObject
+                                    ?: return@launch
+                                if (obj["type"]?.jsonPrimitive?.content == "message.deliver") {
+                                    val saved = container.chatEngine.handleIncomingDeliverFrame(
+                                        frame = obj,
+                                        ackSender = { ack -> webSocket.send(ack) },
+                                    )
+                                    if (saved != null) {
+                                        shown.incrementAndGet()
+                                        val contact = container.db.getContact(saved.senderUserId)
+                                        val group = saved.groupId?.let { container.db.getGroup(it) }
+                                        val title = group?.name ?: contact?.bestName ?: "Piccio"
+                                        container.postWhatsAppStyleNotification(saved, title)
+                                    }
+                                    resetIdle()
+                                }
+                            }
+                        }
+                        activeJobs.add(job)
+                    }
+
+                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                        done.complete(opened)
+                    }
+
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                        done.complete(false)
+                    }
+                },
+            )
+
+            val ok = withTimeoutOrNull(10_000L) { done.await() } ?: opened
+            idleJob?.cancel()
+            // Wait for every in-flight decrypt + persist + message.ack to complete before closing /ws
+            withTimeoutOrNull(3_000L) {
+                activeJobs.forEach { it.join() }
+            }
+            delay(350L)
+            runCatching { socketRef.close(1000, "FCM sync done") }
+            return ok
+        }
+
+        val currentToken = container.vault.accessToken
+        if (!currentToken.isNullOrBlank() && attemptWithToken(currentToken)) {
+            return shown.get()
+        }
+        // Retry once after refreshing expired 900s access JWT
+        val refreshed = container.apiClient.refreshAccessTokenSync()?.accessToken
+        if (!refreshed.isNullOrBlank()) {
+            attemptWithToken(refreshed)
+        }
+        return shown.get()
+    }
+
+    companion object {
+        private const val TAG = "PiccioFCM"
+    }
+}

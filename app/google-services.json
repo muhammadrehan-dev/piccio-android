@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "5437147641",
+    "project_id": "piccio-1a741",
+    "storage_bucket": "piccio-1a741.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:5437147641:android:494555df11ff54d4849528",
+        "android_client_info": {
+          "package_name": "com.piccio.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDjWFMEaEri1XB_OhliZlX2Rtq5TQWzJAA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

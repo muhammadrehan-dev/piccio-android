@@ -1,0 +1,992 @@
+package com.piccio.app.ui.chats
+
+import android.graphics.Color as AndroidColor
+import android.view.ViewGroup
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.AccessTime
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.emoji2.emojipicker.EmojiPickerView
+import coil.compose.AsyncImage
+import com.piccio.app.core.di.AppContainer
+import com.piccio.app.data.model.ChatMessage
+import com.piccio.app.data.model.GroupMessageInfo
+import com.piccio.app.data.model.GroupMessageReceiptMember
+import com.piccio.app.data.model.MessageKind
+import java.text.SimpleDateFormat
+import java.time.Instant
+import java.util.Date
+import java.util.Locale
+
+private val QUICK_REACTIONS = listOf("❤️", "😂", "😮", "😢", "🙏", "👍")
+private val ActionIosBlue = Color(0xFF0A84FF)
+private val ActionDanger = Color(0xFFFF453A)
+private val ActionSheetBg = Color(0xF514171D)
+private val ActionCardBg = Color(0xFF1C2028)
+private val ActionMuted = Color(0xFF8E95A3)
+
+/**
+ * Native AndroidX Emoji2 picker styled to blend with Piccio's dark OLED chat composer.
+ */
+@Composable
+fun PiccioEmojiPickerView(
+    onEmojiSelected: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AndroidView(
+        modifier = modifier.background(Color(0xFF0E1014)),
+        factory = { ctx ->
+            EmojiPickerView(ctx).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+                emojiGridColumns = 8
+                setBackgroundColor(AndroidColor.parseColor("#0E1014"))
+                setOnEmojiPickedListener { item ->
+                    onEmojiSelected(item.emoji)
+                }
+            }
+        },
+        update = { view ->
+            view.setOnEmojiPickedListener { item ->
+                onEmojiSelected(item.emoji)
+            }
+        },
+    )
+}
+
+/**
+ * Reaction pills rendered cleanly below any non-deleted message bubble.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MessageReactionChipsRow(
+    reactions: Map<String, List<String>>,
+    currentUserId: String?,
+    isOutgoing: Boolean,
+    onOpenReactionsSheet: (String?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val entries = remember(reactions) {
+        reactions.entries.filter { it.value.isNotEmpty() }
+    }
+    if (entries.isEmpty()) return
+
+    FlowRow(
+        modifier = modifier.padding(top = 3.dp),
+        horizontalArrangement = if (isOutgoing) {
+            Arrangement.spacedBy(5.dp, Alignment.End)
+        } else {
+            Arrangement.spacedBy(5.dp, Alignment.Start)
+        },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for ((emoji, userIds) in entries) {
+            val reactedByMe = currentUserId != null && currentUserId in userIds
+            val count = userIds.size
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (reactedByMe) ActionIosBlue.copy(alpha = 0.22f)
+                        else Color(0xFF1A1E26),
+                    )
+                    .border(
+                        width = 0.9.dp,
+                        color = if (reactedByMe) ActionIosBlue.copy(alpha = 0.85f)
+                        else Color.White.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    .clickable { onOpenReactionsSheet(emoji) }
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = emoji,
+                    fontSize = 13.5.sp,
+                    lineHeight = 16.sp,
+                )
+                if (count > 1) {
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = count.toString(),
+                        color = if (reactedByMe) Color(0xFF9CD0FF) else Color.White.copy(alpha = 0.82f),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 14.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+data class ReactorProfile(
+    val userId: String,
+    val displayName: String,
+    val username: String? = null,
+    val avatarUrl: String? = null,
+)
+
+/**
+ * WhatsApp-style "Who reacted" bottom sheet with emoji filter tabs and tap-to-remove for your own reaction.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MessageReactionsDetailSheet(
+    message: ChatMessage,
+    initialFilterEmoji: String?,
+    currentUserId: String?,
+    resolveProfile: (String) -> ReactorProfile,
+    onRemoveOwnReaction: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val nonEmpty = remember(message.reactions) {
+        message.reactions.entries.filter { it.value.isNotEmpty() }
+    }
+    var selectedFilter by remember(message.id, initialFilterEmoji) {
+        mutableStateOf<String?>(null) // Default to "All" so user immediately sees everyone; tabs let them filter
+    }
+    val totalCount = remember(nonEmpty) { nonEmpty.sumOf { it.value.size } }
+
+    LaunchedEffect(totalCount) {
+        if (totalCount == 0) onDismiss()
+    }
+
+    val flatItems = remember(nonEmpty, selectedFilter, currentUserId) {
+        val list = buildList {
+            for ((emoji, userIds) in nonEmpty) {
+                if (selectedFilter != null && selectedFilter != emoji) continue
+                for (uid in userIds) {
+                    add(uid to emoji)
+                }
+            }
+        }
+        // Show current user's own reaction(s) first so tap-to-remove is effortless
+        list.sortedBy { (uid, _) -> if (uid == currentUserId) 0 else 1 }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = ActionSheetBg,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = if (totalCount == 1) "1 reaction" else "$totalCount reactions",
+                    color = Color.White,
+                    fontSize = 17.5.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = ActionMuted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            // Emoji filter tabs ("All <n>", "❤️ <n>", ...)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 12.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ReactionFilterTab(
+                    label = "All $totalCount",
+                    selected = selectedFilter == null,
+                    onClick = { selectedFilter = null },
+                )
+                for ((emoji, users) in nonEmpty) {
+                    ReactionFilterTab(
+                        label = "$emoji ${users.size}",
+                        selected = selectedFilter == emoji,
+                        onClick = { selectedFilter = emoji },
+                    )
+                }
+            }
+
+            // Reactors list card
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(ActionCardBg)
+                    .border(0.7.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp)),
+            ) {
+                items(
+                    items = flatItems,
+                    key = { (uid, emoji) -> "$uid::$emoji" },
+                ) { (uid, emoji) ->
+                    val isMe = uid == currentUserId
+                    val profile = remember(uid) { resolveProfile(uid) }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = isMe) {
+                                onRemoveOwnReaction(emoji)
+                            }
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF282E3A)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (!profile.avatarUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = profile.avatarUrl,
+                                    contentDescription = profile.displayName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Text(
+                                    text = profile.displayName.firstOrNull()?.uppercase() ?: "?",
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isMe) "You" else profile.displayName,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (isMe) {
+                                    "Tap to remove"
+                                } else {
+                                    profile.username?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: ""
+                                },
+                                color = if (isMe) ActionIosBlue else ActionMuted,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = emoji,
+                            fontSize = 22.sp,
+                        )
+                    }
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = Color.White.copy(alpha = 0.06f),
+                        modifier = Modifier.padding(start = 66.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReactionFilterTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (selected) ActionIosBlue.copy(alpha = 0.24f) else ActionCardBg)
+            .border(
+                width = 0.9.dp,
+                color = if (selected) ActionIosBlue else Color.White.copy(alpha = 0.10f),
+                shape = RoundedCornerShape(16.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color.White else ActionMuted,
+            fontSize = 13.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        )
+    }
+}
+
+/**
+ * Sleek dark iOS-style message long-press sheet:
+ * - Quick reaction bar + expandable full Emoji2 picker
+ * - Copy text
+ * - Edit (own non-deleted text messages)
+ * - Delete for Everyone (own non-deleted messages)
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MessageActionsSheet(
+    message: ChatMessage,
+    currentUserId: String?,
+    showMessageInfo: Boolean = false,
+    onDismiss: () -> Unit,
+    onReact: (String) -> Unit,
+    onCopy: () -> Unit,
+    onEdit: () -> Unit,
+    onRequestDelete: () -> Unit,
+    onOpenMessageInfo: (() -> Unit)? = null,
+) {
+    var showFullEmojiPicker by remember { mutableStateOf(false) }
+    val canEdit = message.isOutgoing && !message.isDeleted && message.kind == MessageKind.TEXT
+    val canDelete = message.isOutgoing && !message.isDeleted
+    val canCopy = !message.isDeleted && message.text.isNotBlank()
+    val canInfo = showMessageInfo && !message.isDeleted && onOpenMessageInfo != null
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = ActionSheetBg,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 22.dp),
+        ) {
+            if (showFullEmojiPicker) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "React with emoji",
+                        color = Color.White,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    IconButton(
+                        onClick = { showFullEmojiPicker = false },
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close picker",
+                            tint = ActionMuted,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                PiccioEmojiPickerView(
+                    onEmojiSelected = { emoji ->
+                        onReact(emoji)
+                        onDismiss()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(310.dp)
+                        .clip(RoundedCornerShape(14.dp)),
+                )
+            } else {
+                // Quick reaction bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(ActionCardBg)
+                        .border(0.7.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(24.dp))
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (emoji in QUICK_REACTIONS) {
+                        val selected = currentUserId != null && message.reactions[emoji]?.contains(currentUserId) == true
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) ActionIosBlue.copy(alpha = 0.25f) else Color.Transparent,
+                                )
+                                .clickable {
+                                    onReact(emoji)
+                                    onDismiss()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(text = emoji, fontSize = 22.sp)
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.10f))
+                            .clickable { showFullEmojiPicker = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "More Emojis",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                // Message preview snippet
+                if (message.text.isNotBlank()) {
+                    Text(
+                        text = message.text,
+                        color = ActionMuted,
+                        fontSize = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                // Action rows card
+                if (canInfo || canCopy || canEdit || canDelete) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(ActionCardBg)
+                            .border(0.7.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp)),
+                    ) {
+                        var hasAbove = false
+                        if (canInfo) {
+                            MessageActionRow(
+                                icon = Icons.Outlined.Info,
+                                label = "Message Info",
+                                tint = ActionIosBlue,
+                                onClick = {
+                                    onDismiss()
+                                    onOpenMessageInfo?.invoke()
+                                },
+                            )
+                            hasAbove = true
+                        }
+                        if (canCopy) {
+                            if (hasAbove) HorizontalDivider(thickness = 0.6.dp, color = Color.White.copy(alpha = 0.08f))
+                            MessageActionRow(
+                                icon = Icons.Rounded.ContentCopy,
+                                label = "Copy",
+                                tint = Color.White,
+                                onClick = {
+                                    onCopy()
+                                    onDismiss()
+                                },
+                            )
+                            hasAbove = true
+                        }
+                        if (canEdit) {
+                            if (hasAbove) HorizontalDivider(thickness = 0.6.dp, color = Color.White.copy(alpha = 0.08f))
+                            MessageActionRow(
+                                icon = Icons.Rounded.Edit,
+                                label = "Edit Message",
+                                tint = ActionIosBlue,
+                                onClick = {
+                                    onEdit()
+                                    onDismiss()
+                                },
+                            )
+                            hasAbove = true
+                        }
+                        if (canDelete) {
+                            if (hasAbove) HorizontalDivider(thickness = 0.6.dp, color = Color.White.copy(alpha = 0.08f))
+                            MessageActionRow(
+                                icon = Icons.Rounded.DeleteOutline,
+                                label = "Delete for Everyone",
+                                tint = ActionDanger,
+                                onClick = {
+                                    onDismiss()
+                                    onRequestDelete()
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageActionRow(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(14.dp))
+        Text(
+            text = label,
+            color = tint,
+            fontSize = 15.5.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
+fun DeleteMessageConfirmDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF161A22),
+        titleContentColor = Color.White,
+        textContentColor = ActionMuted,
+        title = {
+            Text(
+                text = "Delete for everyone?",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Text(
+                text = "This message will be permanently removed for everyone in this chat.",
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = "Delete",
+                    color = ActionDanger,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = "Cancel",
+                    color = ActionIosBlue,
+                )
+            }
+        },
+    )
+}
+
+/**
+ * WhatsApp-style Group Message Info sheet ("Read by" / "Delivered to" / "Pending").
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GroupMessageInfoSheet(
+    container: AppContainer,
+    groupId: String,
+    message: ChatMessage,
+    onDismiss: () -> Unit,
+) {
+    var info by remember(message.id) { mutableStateOf<GroupMessageInfo?>(null) }
+    var loading by remember(message.id) { mutableStateOf(true) }
+    var errorMsg by remember(message.id) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(groupId, message.id) {
+        loading = true
+        errorMsg = null
+        runCatching { container.groupRepo.fetchGroupMessageInfo(groupId, message.id) }
+            .onSuccess {
+                info = it
+                loading = false
+            }
+            .onFailure { err ->
+                val raw = err.message.orEmpty()
+                errorMsg = if (raw.contains("404") || raw.contains("not found", ignoreCase = true)) {
+                    "Receipt details are only retained for 24 hours."
+                } else {
+                    raw.ifBlank { "Could not load message info." }
+                }
+                loading = false
+            }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = ActionSheetBg,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Message Info",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = ActionMuted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            // Compact message preview card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 14.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF0A7D8F).copy(alpha = 0.35f))
+                    .border(0.7.dp, Color(0xFF7CEEFF).copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 13.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = message.previewText.ifBlank { "Message" },
+                    color = Color.White,
+                    fontSize = 14.5.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = formatReceiptTimestamp(message.createdAtMs),
+                    color = Color(0xFFB3E8EF),
+                    fontSize = 11.5.sp,
+                )
+            }
+
+            when {
+                loading -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(140.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(
+                            color = ActionIosBlue,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                }
+
+                errorMsg != null -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ActionCardBg)
+                            .padding(20.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = errorMsg!!,
+                            color = ActionMuted,
+                            fontSize = 14.sp,
+                        )
+                    }
+                }
+
+                info != null -> {
+                    val data = info!!
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        item(key = "sec_read") {
+                            ReceiptSectionCard(
+                                title = "Read by",
+                                count = data.readBy.size,
+                                icon = Icons.Rounded.DoneAll,
+                                iconTint = Color(0xFF7CEEFF),
+                                emptyLabel = "No one has read this message yet",
+                                members = data.readBy,
+                                timestampSelector = { m -> formatIsoReceiptTime(m.readAt) },
+                            )
+                        }
+                        item(key = "sec_delivered") {
+                            ReceiptSectionCard(
+                                title = "Delivered to",
+                                count = data.deliveredTo.size,
+                                icon = Icons.Rounded.DoneAll,
+                                iconTint = ActionMuted,
+                                emptyLabel = if (data.readBy.isNotEmpty() && data.pending.isEmpty()) {
+                                    "Everyone has already read this message"
+                                } else {
+                                    "No pending reads"
+                                },
+                                members = data.deliveredTo,
+                                timestampSelector = { m -> formatIsoReceiptTime(m.deliveredAt) },
+                            )
+                        }
+                        if (data.pending.isNotEmpty()) {
+                            item(key = "sec_pending") {
+                                ReceiptSectionCard(
+                                    title = "Pending",
+                                    count = data.pending.size,
+                                    icon = Icons.Rounded.AccessTime,
+                                    iconTint = ActionMuted,
+                                    emptyLabel = "",
+                                    members = data.pending,
+                                    timestampSelector = { "Not delivered yet" },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReceiptSectionCard(
+    title: String,
+    count: Int,
+    icon: ImageVector,
+    iconTint: Color,
+    emptyLabel: String,
+    members: List<GroupMessageReceiptMember>,
+    timestampSelector: (GroupMessageReceiptMember) -> String,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(ActionCardBg)
+            .border(0.7.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+            .padding(vertical = 10.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = count.toString(),
+                color = ActionMuted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = Color.White.copy(alpha = 0.08f),
+            modifier = Modifier.padding(top = 6.dp),
+        )
+
+        if (members.isEmpty()) {
+            Text(
+                text = emptyLabel,
+                color = ActionMuted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            )
+        } else {
+            members.forEachIndexed { idx, member ->
+                if (idx > 0) {
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = Color.White.copy(alpha = 0.06f),
+                        modifier = Modifier.padding(start = 62.dp),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF282E3A)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!member.avatarUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = member.avatarUrl,
+                                contentDescription = member.bestName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Text(
+                                text = member.bestName.firstOrNull()?.uppercase() ?: "?",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = member.bestName,
+                            color = Color.White,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (member.username.isNotBlank()) {
+                            Text(
+                                text = "@${member.username}",
+                                color = ActionMuted,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = timestampSelector(member),
+                        color = ActionMuted,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatIsoReceiptTime(iso: String?): String {
+    if (iso.isNullOrBlank()) return ""
+    val ms = runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull() ?: return ""
+    return formatReceiptTimestamp(ms)
+}
+
+private fun formatReceiptTimestamp(epochMs: Long): String {
+    val now = Date()
+    val target = Date(epochMs)
+    val sameDay = SimpleDateFormat("yyyyMMdd", Locale.US).format(now) ==
+        SimpleDateFormat("yyyyMMdd", Locale.US).format(target)
+    val pattern = if (sameDay) "h:mm a" else "MMM d, h:mm a"
+    return SimpleDateFormat(pattern, Locale.getDefault()).format(target)
+}

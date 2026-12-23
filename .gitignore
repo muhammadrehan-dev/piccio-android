@@ -1,0 +1,31 @@
+# Gradle & Build Outputs
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local machine config
+local.properties
+
+# Release binaries & keystores
+releases/
+*.apk
+*.aab
+*.ap_
+*.jks
+*.keystore
+*firebase-adminsdk*.json
+
+# IDE & OS
+*.iml
+*.ipr
+*.iws
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+*.class
