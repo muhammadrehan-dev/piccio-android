@@ -13,6 +13,7 @@ import com.piccio.app.data.model.MediaAttachment
 import com.piccio.app.data.model.MessageKind
 import com.piccio.app.data.model.MessageStatus
 import com.piccio.app.data.model.PiccioJson
+import com.piccio.app.data.model.ReplyReference
 import com.piccio.app.data.model.UserPresence
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +52,7 @@ enum class ChatRestriction {
     BLOCKED_BY_PEER,
     FRIENDS_ONLY,
     GROUP_ADMINS_ONLY,
+    NOT_GROUP_MEMBER,
 }
 
 private data class PendingSend(
@@ -86,6 +88,8 @@ class ChatEngine(
     @Volatile
     var isAppInForeground: Boolean = true
 
+    val currentUserId: String? get() = vault.currentUser?.id
+
     private var wsCollectJob: Job? = null
     private var wsStateJob: Job? = null
 
@@ -115,6 +119,10 @@ class ChatEngine(
         _chatRestrictions.value = _chatRestrictions.value + (conversationId to restriction)
     }
 
+    suspend fun deleteMessageForMe(message: ChatMessage) {
+        db.deleteMessageForMe(message.id)
+    }
+
     private val pendingSends = ConcurrentHashMap<String, PendingSend>()
     private val serverIdToClientId = ConcurrentHashMap<String, String>()
     private val deliverMutex = Mutex()
@@ -122,6 +130,7 @@ class ChatEngine(
 
     @Volatile
     private var lastKeyRecoveryAtMs: Long = 0L
+    private val lastStaleDeviceRefreshAtMs = ConcurrentHashMap<String, Long>()
 
     private var lastSubscribedPresence: Set<String> = emptySet()
     private var lastPresenceSubAtMs: Long = 0L
@@ -216,6 +225,8 @@ class ChatEngine(
         recipientUserId: String? = null,
         groupId: String? = null,
         text: String,
+        replyTo: ReplyReference? = null,
+        isForwarded: Boolean = false,
     ): ChatMessage {
         val trimmed = text.trim()
         require(trimmed.isNotEmpty()) { "Message cannot be empty." }
@@ -224,6 +235,8 @@ class ChatEngine(
             groupId = groupId,
             kind = MessageKind.TEXT,
             text = trimmed,
+            replyTo = replyTo,
+            isForwarded = isForwarded,
         )
     }
 
@@ -236,6 +249,8 @@ class ChatEngine(
         fileName: String,
         caption: String = "",
         durationMs: Long? = null,
+        replyTo: ReplyReference? = null,
+        isForwarded: Boolean = false,
     ): ChatMessage {
         val attachment = media.encryptAndUploadBytes(
             rawBytes = rawBytes,
@@ -249,7 +264,40 @@ class ChatEngine(
             kind = kind,
             text = caption.trim(),
             media = attachment,
+            replyTo = replyTo,
+            isForwarded = isForwarded,
         )
+    }
+
+    suspend fun forwardMessage(
+        source: ChatMessage,
+        recipientUserId: String?,
+        groupId: String?,
+    ): ChatMessage {
+        require(!source.isDeleted) { "Cannot forward a deleted message." }
+        val srcMedia = source.media
+        return if (srcMedia != null && source.kind != MessageKind.TEXT) {
+            val file = media.downloadAndDecrypt(source.id, srcMedia)
+            val bytes = file.readBytes()
+            sendMediaMessage(
+                recipientUserId = recipientUserId,
+                groupId = groupId,
+                rawBytes = bytes,
+                kind = source.kind,
+                mimeType = srcMedia.mimeType,
+                fileName = srcMedia.fileName,
+                caption = source.text,
+                durationMs = srcMedia.durationMs,
+                isForwarded = true,
+            )
+        } else {
+            sendTextMessage(
+                recipientUserId = recipientUserId,
+                groupId = groupId,
+                text = source.text.ifBlank { source.previewText },
+                isForwarded = true,
+            )
+        }
     }
 
     suspend fun retryMessage(msg: ChatMessage) {
@@ -269,6 +317,8 @@ class ChatEngine(
             kind = msg.kind,
             text = msg.text,
             media = msg.media,
+            replyTo = msg.replyTo,
+            isForwarded = msg.isForwarded,
             forceRefreshBundles = false,
         )
     }
@@ -279,6 +329,8 @@ class ChatEngine(
         kind: MessageKind,
         text: String,
         media: MediaAttachment? = null,
+        replyTo: ReplyReference? = null,
+        isForwarded: Boolean = false,
     ): ChatMessage {
         val me = checkNotNull(vault.currentUser) { "Not authenticated." }
         val localDeviceId = checkNotNull(vault.deviceId) { "No local device ID." }
@@ -311,6 +363,8 @@ class ChatEngine(
             status = MessageStatus.PENDING,
             isOutgoing = true,
             createdAtMs = nowMs,
+            replyTo = replyTo,
+            isForwarded = isForwarded,
         )
         db.saveMessage(localMsg)
 
@@ -321,6 +375,8 @@ class ChatEngine(
             kind = kind,
             text = text,
             media = media,
+            replyTo = replyTo,
+            isForwarded = isForwarded,
         )
         return localMsg
     }
@@ -332,6 +388,8 @@ class ChatEngine(
         kind: MessageKind,
         text: String,
         media: MediaAttachment? = null,
+        replyTo: ReplyReference? = null,
+        isForwarded: Boolean = false,
         forceRefreshBundles: Boolean = false,
     ) {
         val me = checkNotNull(vault.currentUser) { "Not authenticated." }
@@ -350,6 +408,15 @@ class ChatEngine(
                         media.copy(localPath = null),
                     ),
                 )
+            }
+            if (replyTo != null) {
+                put(
+                    "reply_to",
+                    PiccioJson.encodeToJsonElement(ReplyReference.serializer(), replyTo),
+                )
+            }
+            if (isForwarded) {
+                put("forwarded", true)
             }
         }.toString()
 
@@ -540,6 +607,88 @@ class ChatEngine(
         )
     }
 
+    suspend fun pinMessage(msg: ChatMessage, pin: Boolean) {
+        if (msg.isDeleted) return
+        val me = checkNotNull(vault.currentUser) { "Not authenticated." }
+        val preview = msg.previewText.take(120).ifBlank { "Pinned message" }
+        val action = if (pin) "pin" else "unpin"
+
+        if (pin) {
+            db.setPinnedMessage(
+                conversationId = msg.conversationId,
+                targetId = msg.id,
+                preview = preview,
+                pinnedByUserId = me.id,
+                fallbackClientId = msg.clientMsgId,
+            )
+        } else {
+            db.clearPinnedMessage(msg.conversationId)
+        }
+
+        val targetId = if (msg.isOutgoing) {
+            db.getServerMessageIds(msg.id).firstOrNull() ?: msg.id
+        } else {
+            msg.id
+        }
+        val peerId = if (msg.groupId.isNullOrBlank()) {
+            if (msg.isOutgoing) msg.recipientUserId else msg.senderUserId
+        } else {
+            null
+        }
+        val innerJson = buildJsonObject {
+            put("target_message_id", targetId)
+            put("target_client_msg_id", msg.clientMsgId)
+            put("action", action)
+            put("preview", preview)
+        }.toString()
+
+        sendControlPayload(
+            recipientUserId = peerId,
+            groupId = msg.groupId,
+            messageType = "pin",
+            innerJson = innerJson,
+        )
+    }
+
+    suspend fun toggleStarMessage(msg: ChatMessage) {
+        if (msg.isDeleted) return
+        db.setMessageStarred(msg.id, !msg.isStarred)
+    }
+
+    private suspend fun recoverStaleDeviceAndResend(recipientUserId: String) {
+        val now = System.currentTimeMillis()
+        val last = lastStaleDeviceRefreshAtMs[recipientUserId] ?: 0L
+        if (now - last < 8_000L) return
+        lastStaleDeviceRefreshAtMs[recipientUserId] = now
+
+        sendMutex.withLock {
+            runCatching {
+                Log.i("PiccioChat", "stale_device for $recipientUserId -> re-fetching fresh PreKey bundle & resending")
+                ensureSessionsForUser(recipientUserId, forceFetch = true)
+                val pendingMsgs = db.getPendingOutgoingMessagesForRecipient(recipientUserId)
+                for (m in pendingMsgs) {
+                    pendingSends.remove(m.clientMsgId)?.watchdogJob?.cancel()
+                    db.removeOutboundQueue(m.clientMsgId)
+                    db.updateMessageStatus(m.id, MessageStatus.PENDING)
+                    encryptAndDispatch(
+                        clientMsgId = m.clientMsgId,
+                        recipientUserId = recipientUserId,
+                        groupId = null,
+                        kind = m.kind,
+                        text = m.text,
+                        media = m.media,
+                        replyTo = m.replyTo,
+                        isForwarded = m.isForwarded,
+                        forceRefreshBundles = false,
+                    )
+                }
+            }.onFailure { err ->
+                Log.e("PiccioChat", "stale_device recovery failed for $recipientUserId: ${err.message}", err)
+                _errors.tryEmit("Peer switched devices. Tap retry to resend.")
+            }
+        }
+    }
+
     private suspend fun sendControlPayload(
         recipientUserId: String?,
         groupId: String?,
@@ -698,14 +847,24 @@ class ChatEngine(
             "error" -> {
                 val rawMsg = frame["message"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: "Server WebSocket error"
                 val code = frame["code"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content?.lowercase()
+                val recipientIdFromErr = frame["recipient_user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+
+                // Automatic stale_device recovery: peer logged in on a new device -> refresh PreKeys & resend
+                if (code == "stale_device" && !recipientIdFromErr.isNullOrBlank()) {
+                    scope.launch { recoverStaleDeviceAndResend(recipientIdFromErr) }
+                    return
+                }
+
                 val lower = rawMsg.lowercase()
                 val targetConv = frame["group_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
                     ?.let { ChatMessage.groupConversationId(it) }
-                    ?: frame["recipient_user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
-                        ?.let { ChatMessage.dmConversationId(it) }
+                    ?: recipientIdFromErr?.let { ChatMessage.dmConversationId(it) }
                     ?: activeConversationId
 
                 val restriction = when {
+                    code == "not_group_member" || lower.contains("not a member") ||
+                        ((code == "forbidden" || lower == "forbidden") && targetConv?.startsWith("group:") == true) ->
+                        ChatRestriction.NOT_GROUP_MEMBER
                     code == "blocked_by_user" || lower.contains("blocked") -> ChatRestriction.BLOCKED_BY_PEER
                     code == "friends_only" || lower.contains("friend") -> ChatRestriction.FRIENDS_ONLY
                     code == "group_admins_only" || (lower.contains("admin") && lower.contains("group")) ->
@@ -724,12 +883,15 @@ class ChatEngine(
                 }
 
                 val friendly = when (restriction) {
+                    ChatRestriction.NOT_GROUP_MEMBER -> "You are no longer a member of this group"
                     ChatRestriction.BLOCKED_BY_PEER -> "This user has blocked you. You can't send messages."
                     ChatRestriction.FRIENDS_ONLY -> "This user only accepts messages from friends. Add as friend first."
                     ChatRestriction.GROUP_ADMINS_ONLY -> "Only group admins can send messages in this group."
                     null -> rawMsg
                 }
-                _errors.tryEmit(friendly)
+                if (restriction != ChatRestriction.NOT_GROUP_MEMBER) {
+                    _errors.tryEmit(friendly)
+                }
             }
         }
     }
@@ -836,8 +998,8 @@ class ChatEngine(
             return@withLock null
         }
 
-        // Handle E2EE control payloads: edit, delete, reaction
-        if (wireMessageType == "edit" || wireMessageType == "delete" || wireMessageType == "reaction") {
+        // Handle E2EE control payloads: edit, delete, reaction, pin
+        if (wireMessageType == "edit" || wireMessageType == "delete" || wireMessageType == "reaction" || wireMessageType == "pin") {
             val targetId = payloadObj?.get("target_message_id")
                 ?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
             val targetClientId = payloadObj?.get("target_client_msg_id")
@@ -866,6 +1028,29 @@ class ChatEngine(
                             db.applyMessageReaction(targetId, senderUserId, emoji, action, targetClientId)
                         }
                     }
+
+                    "pin" -> {
+                        val action = payloadObj["action"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: "pin"
+                        val preview = payloadObj["preview"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: "Pinned message"
+                        val expiresAt = payloadObj["expires_at"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+                        val targetConvId = if (isGroup) {
+                            ChatMessage.groupConversationId(groupId!!)
+                        } else {
+                            ChatMessage.dmConversationId(senderUserId)
+                        }
+                        if (action.equals("unpin", ignoreCase = true)) {
+                            db.clearPinnedMessage(targetConvId)
+                        } else {
+                            db.setPinnedMessage(
+                                conversationId = targetConvId,
+                                targetId = targetId,
+                                preview = preview,
+                                pinnedByUserId = senderUserId,
+                                expiresAtIso = expiresAt,
+                                fallbackClientId = targetClientId,
+                            )
+                        }
+                    }
                 }
             }
             db.markDeliveryProcessed(msgId)
@@ -884,6 +1069,12 @@ class ChatEngine(
                 PiccioJson.decodeFromJsonElement(MediaAttachment.serializer(), it.jsonObject)
             }.getOrNull()
         }
+        val replyTo = payloadObj?.get("reply_to")?.takeIf { it is JsonObject }?.let {
+            runCatching {
+                PiccioJson.decodeFromJsonElement(ReplyReference.serializer(), it.jsonObject)
+            }.getOrNull()
+        }
+        val isForwarded = payloadObj?.get("forwarded")?.takeIf { it !is JsonNull }?.jsonPrimitive?.booleanOrNull == true
 
         val convId = if (isGroup) {
             ChatMessage.groupConversationId(groupId!!)
@@ -909,6 +1100,8 @@ class ChatEngine(
             status = if (autoReadNow) MessageStatus.READ else MessageStatus.DELIVERED,
             isOutgoing = false,
             createdAtMs = safeTs,
+            replyTo = replyTo,
+            isForwarded = isForwarded,
         )
 
         val contact = db.getContact(senderUserId)

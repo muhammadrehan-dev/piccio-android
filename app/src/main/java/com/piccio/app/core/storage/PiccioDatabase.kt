@@ -15,7 +15,9 @@ import com.piccio.app.data.model.MediaAttachment
 import com.piccio.app.data.model.MessageKind
 import com.piccio.app.data.model.MessageStatus
 import com.piccio.app.data.model.PiccioJson
+import com.piccio.app.data.model.PinnedMessageInfo
 import com.piccio.app.data.model.PublicUser
+import com.piccio.app.data.model.ReplyReference
 import com.piccio.app.data.model.UserPresence
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -84,6 +86,7 @@ class PiccioDatabase(
         try {
             val tables = listOf(
                 "messages",
+                "pinned_messages",
                 "message_server_ids",
                 "outbound_queue",
                 "processed_deliveries",
@@ -240,6 +243,7 @@ class PiccioDatabase(
                         put("display_name", m.bestName)
                         put("role", m.role)
                         put("joined_at", m.joinedAt)
+                        put("poker_chips", m.pokerChips)
                     }
                     db.insertWithOnConflict(
                         "group_members",
@@ -305,7 +309,7 @@ class PiccioDatabase(
 
     suspend fun getGroupMembers(groupId: String): List<GroupMember> = withContext(Dispatchers.IO) {
         ensureDb().rawQuery(
-            "SELECT user_id, username, display_name, role, joined_at FROM group_members WHERE group_id = ? ORDER BY role ASC, display_name ASC",
+            "SELECT user_id, username, display_name, role, joined_at, poker_chips FROM group_members WHERE group_id = ? ORDER BY role ASC, display_name ASC",
             arrayOf(groupId),
         ).use { c ->
             buildList {
@@ -317,6 +321,7 @@ class PiccioDatabase(
                             displayName = c.getString(2),
                             role = c.getString(3),
                             joinedAt = c.getString(4),
+                            pokerChips = if (c.columnCount > 5 && !c.isNull(5)) c.getLong(5) else 20_000L,
                         ),
                     )
                 }
@@ -420,29 +425,44 @@ class PiccioDatabase(
         }
     }
 
-    fun observeMessages(conversationId: String, limit: Int = 200): Flow<List<ChatMessage>> =
+    fun observeMessages(conversationId: String, limit: Int = 0): Flow<List<ChatMessage>> =
         observe { getMessagesSync(conversationId, limit) }
 
-    private fun getMessagesSync(conversationId: String, limit: Int = 200): List<ChatMessage> {
-        // Fetch newest `limit` messages, returned in chronological order
-        return ensureDb().rawQuery(
+    private fun getMessagesSync(conversationId: String, limit: Int = 0): List<ChatMessage> {
+        // When limit <= 0, return ALL messages in chronological order (no artificial cap).
+        // When limit > 0, return newest `limit` messages in chronological order.
+        val sql = if (limit > 0) {
             """
             SELECT id, client_msg_id, conversation_id, sender_user_id, sender_device_id,
                    recipient_user_id, group_id, kind, text, media_json, local_media_path,
                    status, is_outgoing, created_at_ms,
-                   is_edited, edited_at_ms, is_deleted, reactions_json
+                   is_edited, edited_at_ms, is_deleted, reactions_json,
+                   reply_to_json, is_forwarded, is_pinned, is_starred
             FROM messages
             WHERE conversation_id = ?
             ORDER BY created_at_ms DESC
             LIMIT ?
-            """.trimIndent(),
-            arrayOf(conversationId, limit.toString()),
-        ).use { c ->
-            buildList {
+            """.trimIndent()
+        } else {
+            """
+            SELECT id, client_msg_id, conversation_id, sender_user_id, sender_device_id,
+                   recipient_user_id, group_id, kind, text, media_json, local_media_path,
+                   status, is_outgoing, created_at_ms,
+                   is_edited, edited_at_ms, is_deleted, reactions_json,
+                   reply_to_json, is_forwarded, is_pinned, is_starred
+            FROM messages
+            WHERE conversation_id = ?
+            ORDER BY created_at_ms ASC
+            """.trimIndent()
+        }
+        val args = if (limit > 0) arrayOf(conversationId, limit.toString()) else arrayOf(conversationId)
+        return ensureDb().rawQuery(sql, args).use { c ->
+            val list = buildList {
                 while (c.moveToNext()) {
                     add(c.toChatMessage())
                 }
-            }.reversed()
+            }
+            if (limit > 0) list.reversed() else list
         }
     }
 
@@ -464,6 +484,9 @@ class PiccioDatabase(
             PiccioJson.encodeToString(MediaAttachment.serializer(), it)
         }
         val reactionsJson = encodeReactions(msg.reactions)
+        val replyToJson = msg.replyTo?.let {
+            PiccioJson.encodeToString(ReplyReference.serializer(), it)
+        }
         val mcv = ContentValues().apply {
             put("id", msg.id)
             put("client_msg_id", msg.clientMsgId)
@@ -483,6 +506,10 @@ class PiccioDatabase(
             if (msg.editedAtMs != null) put("edited_at_ms", msg.editedAtMs) else putNull("edited_at_ms")
             put("is_deleted", if (msg.isDeleted) 1 else 0)
             put("reactions_json", reactionsJson)
+            if (replyToJson != null) put("reply_to_json", replyToJson) else putNull("reply_to_json")
+            put("is_forwarded", if (msg.isForwarded) 1 else 0)
+            put("is_pinned", if (msg.isPinned) 1 else 0)
+            put("is_starred", if (msg.isStarred) 1 else 0)
         }
         db.insertWithOnConflict("messages", null, mcv, SQLiteDatabase.CONFLICT_REPLACE)
 
@@ -631,7 +658,8 @@ class PiccioDatabase(
                 SELECT id, client_msg_id, conversation_id, sender_user_id, sender_device_id,
                        recipient_user_id, group_id, kind, text, media_json, local_media_path,
                        status, is_outgoing, created_at_ms,
-                       is_edited, edited_at_ms, is_deleted, reactions_json
+                       is_edited, edited_at_ms, is_deleted, reactions_json,
+                       reply_to_json, is_forwarded, is_pinned, is_starred
                 FROM messages
                 WHERE conversation_id = ? AND is_outgoing = 0 AND status != ?
                 """.trimIndent()
@@ -641,7 +669,8 @@ class PiccioDatabase(
                 SELECT id, client_msg_id, conversation_id, sender_user_id, sender_device_id,
                        recipient_user_id, group_id, kind, text, media_json, local_media_path,
                        status, is_outgoing, created_at_ms,
-                       is_edited, edited_at_ms, is_deleted, reactions_json
+                       is_edited, edited_at_ms, is_deleted, reactions_json,
+                       reply_to_json, is_forwarded, is_pinned, is_starred
                 FROM messages
                 WHERE conversation_id = ? AND is_outgoing = 0 AND status != ? AND kind != 'audio'
                 """.trimIndent()
@@ -675,7 +704,8 @@ class PiccioDatabase(
             SELECT id, client_msg_id, conversation_id, sender_user_id, sender_device_id,
                    recipient_user_id, group_id, kind, text, media_json, local_media_path,
                    status, is_outgoing, created_at_ms,
-                   is_edited, edited_at_ms, is_deleted, reactions_json
+                   is_edited, edited_at_ms, is_deleted, reactions_json,
+                   reply_to_json, is_forwarded, is_pinned, is_starred
             FROM messages
             WHERE conversation_id = ?
             ORDER BY created_at_ms DESC
@@ -683,7 +713,15 @@ class PiccioDatabase(
             """.trimIndent(),
             arrayOf(conversationId),
         ).use { c ->
-            if (!c.moveToFirst()) return
+            if (!c.moveToFirst()) {
+                val emptyCv = ContentValues().apply {
+                    put("last_message_preview", "")
+                    putNull("last_message_status")
+                    put("last_message_outgoing", 0)
+                }
+                db.update("conversations", emptyCv, "id = ?", arrayOf(conversationId))
+                return
+            }
             val latest = c.toChatMessage()
             val cv = ContentValues().apply {
                 put("last_message_preview", latest.previewText)
@@ -692,6 +730,31 @@ class PiccioDatabase(
             }
             db.update("conversations", cv, "id = ?", arrayOf(conversationId))
         }
+    }
+
+    suspend fun deleteMessageForMe(targetId: String): Boolean = withContext(Dispatchers.IO) {
+        val db = ensureDb()
+        val (rowId, convId) = resolveLocalMessageRow(db, targetId) ?: return@withContext false
+        val oldMediaPath = db.rawQuery(
+            "SELECT local_media_path FROM messages WHERE id = ? LIMIT 1",
+            arrayOf(rowId),
+        ).use { if (it.moveToFirst()) it.getStringOrNull(0) else null }
+
+        db.beginTransaction()
+        try {
+            db.delete("message_server_ids", "local_msg_id = ?", arrayOf(rowId))
+            db.delete("pinned_messages", "conversation_id = ? AND message_id = ?", arrayOf(convId, rowId))
+            db.delete("messages", "id = ?", arrayOf(rowId))
+            refreshConversationLastStatus(db, convId)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        if (!oldMediaPath.isNullOrBlank()) {
+            runCatching { File(oldMediaPath).delete() }
+        }
+        notifyChanged()
+        true
     }
 
     suspend fun getServerMessageIds(localMsgId: String): List<String> = withContext(Dispatchers.IO) {
@@ -828,6 +891,137 @@ class PiccioDatabase(
         notifyChanged()
         true
     }
+
+    suspend fun setMessageStarred(messageId: String, starred: Boolean) = withContext(Dispatchers.IO) {
+        val cv = ContentValues().apply { put("is_starred", if (starred) 1 else 0) }
+        ensureDb().update("messages", cv, "id = ? OR client_msg_id = ?", arrayOf(messageId, messageId))
+        notifyChanged()
+    }
+
+    fun observeStarredMessages(limit: Int = 200): Flow<List<ChatMessage>> = observe {
+        ensureDb().rawQuery(
+            """
+            SELECT id, client_msg_id, conversation_id, sender_user_id, sender_device_id,
+                   recipient_user_id, group_id, kind, text, media_json, local_media_path,
+                   status, is_outgoing, created_at_ms,
+                   is_edited, edited_at_ms, is_deleted, reactions_json,
+                   reply_to_json, is_forwarded, is_pinned, is_starred
+            FROM messages
+            WHERE is_starred = 1 AND is_deleted = 0
+            ORDER BY created_at_ms DESC
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(limit.toString()),
+        ).use { c ->
+            buildList { while (c.moveToNext()) add(c.toChatMessage()) }
+        }
+    }
+
+    fun observePinnedMessage(conversationId: String): Flow<PinnedMessageInfo?> = observe {
+        ensureDb().rawQuery(
+            """
+            SELECT conversation_id, message_id, preview, pinned_by_user_id, pinned_at_ms, expires_at_iso
+            FROM pinned_messages
+            WHERE conversation_id = ?
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf(conversationId),
+        ).use { c ->
+            if (!c.moveToFirst()) null
+            else PinnedMessageInfo(
+                conversationId = c.getString(0),
+                messageId = c.getString(1),
+                preview = c.getString(2),
+                pinnedByUserId = c.getStringOrNull(3),
+                pinnedAtMs = c.getLong(4),
+                expiresAtIso = c.getStringOrNull(5),
+            )
+        }
+    }
+
+    suspend fun setPinnedMessage(
+        conversationId: String,
+        targetId: String,
+        preview: String,
+        pinnedByUserId: String?,
+        expiresAtIso: String? = null,
+        fallbackClientId: String? = null,
+    ) = withContext(Dispatchers.IO) {
+        val db = ensureDb()
+        val resolvedRowId = resolveLocalMessageRow(db, targetId, fallbackClientId)?.first ?: targetId
+        db.beginTransaction()
+        try {
+            val clearCv = ContentValues().apply { put("is_pinned", 0) }
+            db.update("messages", clearCv, "conversation_id = ?", arrayOf(conversationId))
+            val pinCv = ContentValues().apply { put("is_pinned", 1) }
+            db.update("messages", pinCv, "id = ?", arrayOf(resolvedRowId))
+
+            val pcv = ContentValues().apply {
+                put("conversation_id", conversationId)
+                put("message_id", resolvedRowId)
+                put("preview", preview.ifBlank { "Pinned message" })
+                put("pinned_by_user_id", pinnedByUserId)
+                put("pinned_at_ms", System.currentTimeMillis())
+                put("expires_at_iso", expiresAtIso)
+            }
+            db.insertWithOnConflict("pinned_messages", null, pcv, SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        notifyChanged()
+    }
+
+    suspend fun clearPinnedMessage(conversationId: String) = withContext(Dispatchers.IO) {
+        val db = ensureDb()
+        db.beginTransaction()
+        try {
+            val clearCv = ContentValues().apply { put("is_pinned", 0) }
+            db.update("messages", clearCv, "conversation_id = ?", arrayOf(conversationId))
+            db.delete("pinned_messages", "conversation_id = ?", arrayOf(conversationId))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        notifyChanged()
+    }
+
+    suspend fun getMessageById(idOrClientId: String): ChatMessage? = withContext(Dispatchers.IO) {
+        ensureDb().rawQuery(
+            """
+            SELECT id, client_msg_id, conversation_id, sender_user_id, sender_device_id,
+                   recipient_user_id, group_id, kind, text, media_json, local_media_path,
+                   status, is_outgoing, created_at_ms,
+                   is_edited, edited_at_ms, is_deleted, reactions_json,
+                   reply_to_json, is_forwarded, is_pinned, is_starred
+            FROM messages
+            WHERE id = ? OR client_msg_id = ?
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf(idOrClientId, idOrClientId),
+        ).use { c -> if (c.moveToFirst()) c.toChatMessage() else null }
+    }
+
+    suspend fun getPendingOutgoingMessagesForRecipient(recipientUserId: String): List<ChatMessage> =
+        withContext(Dispatchers.IO) {
+            val convId = ChatMessage.dmConversationId(recipientUserId)
+            ensureDb().rawQuery(
+                """
+                SELECT id, client_msg_id, conversation_id, sender_user_id, sender_device_id,
+                       recipient_user_id, group_id, kind, text, media_json, local_media_path,
+                       status, is_outgoing, created_at_ms,
+                       is_edited, edited_at_ms, is_deleted, reactions_json,
+                       reply_to_json, is_forwarded, is_pinned, is_starred
+                FROM messages
+                WHERE conversation_id = ? AND is_outgoing = 1 AND status IN ('pending', 'failed')
+                ORDER BY created_at_ms ASC
+                LIMIT 20
+                """.trimIndent(),
+                arrayOf(convId),
+            ).use { c ->
+                buildList { while (c.moveToNext()) add(c.toChatMessage()) }
+            }
+        }
 
     private fun encodeReactions(reactions: Map<String, List<String>>): String {
         if (reactions.isEmpty()) return "{}"
@@ -1009,6 +1203,13 @@ class PiccioDatabase(
                     .let { if (localPath != null) it.copy(localPath = localPath) else it }
             }.getOrNull()
         }
+        val parsedReply = if (columnCount > 18) {
+            getStringOrNull(18)?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { PiccioJson.decodeFromString(ReplyReference.serializer(), raw) }.getOrNull()
+            }
+        } else {
+            null
+        }
         return ChatMessage(
             id = getString(0),
             clientMsgId = getString(1),
@@ -1027,6 +1228,10 @@ class PiccioDatabase(
             editedAtMs = if (columnCount > 15 && !isNull(15)) getLong(15) else null,
             isDeleted = if (columnCount > 16) getInt(16) == 1 else false,
             reactions = if (columnCount > 17) decodeReactions(getStringOrNull(17)) else emptyMap(),
+            replyTo = parsedReply,
+            isForwarded = if (columnCount > 19) getInt(19) == 1 else false,
+            isPinned = if (columnCount > 20) getInt(20) == 1 else false,
+            isStarred = if (columnCount > 21) getInt(21) == 1 else false,
         )
     }
 
@@ -1081,6 +1286,7 @@ class PiccioDatabase(
                     display_name TEXT NOT NULL,
                     role TEXT NOT NULL,
                     joined_at TEXT NOT NULL,
+                    poker_chips INTEGER NOT NULL DEFAULT 20000,
                     PRIMARY KEY (group_id, user_id)
                 )
                 """.trimIndent(),
@@ -1122,7 +1328,23 @@ class PiccioDatabase(
                     is_edited INTEGER NOT NULL DEFAULT 0,
                     edited_at_ms INTEGER,
                     is_deleted INTEGER NOT NULL DEFAULT 0,
-                    reactions_json TEXT NOT NULL DEFAULT '{}'
+                    reactions_json TEXT NOT NULL DEFAULT '{}',
+                    reply_to_json TEXT,
+                    is_forwarded INTEGER NOT NULL DEFAULT 0,
+                    is_pinned INTEGER NOT NULL DEFAULT 0,
+                    is_starred INTEGER NOT NULL DEFAULT 0
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS pinned_messages (
+                    conversation_id TEXT PRIMARY KEY,
+                    message_id TEXT NOT NULL,
+                    preview TEXT NOT NULL,
+                    pinned_by_user_id TEXT,
+                    pinned_at_ms INTEGER NOT NULL,
+                    expires_at_iso TEXT
                 )
                 """.trimIndent(),
             )
@@ -1296,6 +1518,25 @@ class PiccioDatabase(
                 runCatching { db.execSQL("ALTER TABLE messages ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0") }
                 runCatching { db.execSQL("ALTER TABLE messages ADD COLUMN reactions_json TEXT NOT NULL DEFAULT '{}'") }
             }
+            if (oldVersion < 5) {
+                runCatching { db.execSQL("ALTER TABLE messages ADD COLUMN reply_to_json TEXT") }
+                runCatching { db.execSQL("ALTER TABLE messages ADD COLUMN is_forwarded INTEGER NOT NULL DEFAULT 0") }
+                runCatching { db.execSQL("ALTER TABLE messages ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0") }
+                runCatching { db.execSQL("ALTER TABLE messages ADD COLUMN is_starred INTEGER NOT NULL DEFAULT 0") }
+                runCatching { db.execSQL("ALTER TABLE group_members ADD COLUMN poker_chips INTEGER NOT NULL DEFAULT 20000") }
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS pinned_messages (
+                        conversation_id TEXT PRIMARY KEY,
+                        message_id TEXT NOT NULL,
+                        preview TEXT NOT NULL,
+                        pinned_by_user_id TEXT,
+                        pinned_at_ms INTEGER NOT NULL,
+                        expires_at_iso TEXT
+                    )
+                    """.trimIndent(),
+                )
+            }
         }
     }
 
@@ -1389,6 +1630,6 @@ class PiccioDatabase(
 
     companion object {
         private const val DB_NAME = "piccio_native_encrypted.db"
-        private const val DB_VERSION = 4
+        private const val DB_VERSION = 5
     }
 }

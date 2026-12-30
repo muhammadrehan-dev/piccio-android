@@ -33,13 +33,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.AlertDialog
@@ -73,6 +80,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.piccio.app.core.di.AppContainer
+import com.piccio.app.ui.games.ChessGameDialog
+import com.piccio.app.ui.games.ChessPlayMode
+import com.piccio.app.ui.games.OfflineLudoDialog
+import com.piccio.app.ui.games.OfflinePokerDialog
 import com.piccio.app.ui.theme.GlassCircleButton
 import com.piccio.app.ui.theme.PiccioColors
 import com.piccio.app.ui.theme.glassSurface
@@ -88,6 +99,9 @@ import kotlin.math.min
 fun SettingsScreen(
     container: AppContainer,
     onOpenLinkedDevices: () -> Unit,
+    onOpenTwoFactor: () -> Unit,
+    onOpenStarredMessages: () -> Unit,
+    onOpenMusicLibrary: () -> Unit,
     onOpenPrivacySettings: () -> Unit,
     onOpenFriends: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -97,6 +111,9 @@ fun SettingsScreen(
     val authState by container.authState.collectAsState()
     val incomingRequests by container.socialRepo.incomingRequests.collectAsState()
     val blockedUsers by container.socialRepo.blockedUsers.collectAsState()
+    val likedMusic by container.musicRepo.likedTracks.collectAsState()
+    val offlineMusic by container.musicRepo.downloadedTracks.collectAsState()
+    val musicHistoryTotal by container.musicRepo.historyTotal.collectAsState()
     val user = authState.user
     val scope = rememberCoroutineScope()
 
@@ -104,6 +121,10 @@ fun SettingsScreen(
     var checkingOpk by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
     var showAvatarSheet by remember { mutableStateOf(false) }
+    var showOfflineChessBot by remember { mutableStateOf(false) }
+    var showLearnChess by remember { mutableStateOf(false) }
+    var showOfflinePoker by remember { mutableStateOf(false) }
+    var showOfflineLudo by remember { mutableStateOf(false) }
     var uploadingAvatar by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
@@ -177,7 +198,7 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(
-            text = "Settings",
+            text = "Profile",
             fontSize = 32.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White,
@@ -336,9 +357,103 @@ fun SettingsScreen(
             SettingsRowItem(
                 icon = Icons.Rounded.Devices,
                 iconBg = Color(0xFF3A3F4B),
-                title = "Linked Devices",
-                subtitle = "Single active session",
+                title = "Linked Devices & Piccio Web",
+                subtitle = "Scan QR to link web companion",
                 onClick = onOpenLinkedDevices,
+            )
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = Color.White.copy(alpha = 0.07f),
+                modifier = Modifier.padding(start = 58.dp),
+            )
+            SettingsRowItem(
+                icon = Icons.Rounded.Star,
+                iconBg = Color(0xFFD99B00),
+                title = "Starred Messages",
+                subtitle = "Bookmarked messages on this device",
+                onClick = onOpenStarredMessages,
+            )
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = Color.White.copy(alpha = 0.07f),
+                modifier = Modifier.padding(start = 58.dp),
+            )
+            val musicSub = buildString {
+                val parts = mutableListOf<String>()
+                if (likedMusic.isNotEmpty()) parts.add("${likedMusic.size} liked")
+                if (offlineMusic.isNotEmpty()) parts.add("${offlineMusic.size} offline")
+                if (musicHistoryTotal > 0) parts.add("$musicHistoryTotal plays")
+                append(
+                    if (parts.isNotEmpty()) parts.joinToString(" • ")
+                    else "History, liked, offline & taste",
+                )
+            }
+            SettingsRowItem(
+                icon = Icons.Rounded.LibraryMusic,
+                iconBg = Color(0xFF0A84FF),
+                title = "Music Library & Taste",
+                subtitle = musicSub,
+                onClick = onOpenMusicLibrary,
+            )
+        }
+
+        // Section: Offline Games & Practice (completely separate from online chat games)
+        Text(
+            text = "OFFLINE GAMES & PRACTICE",
+            color = PiccioColors.DarkTextSecondary,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.8.sp,
+            modifier = Modifier.padding(start = 10.dp, top = 4.dp),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xFF14171D)),
+        ) {
+            SettingsRowItem(
+                icon = Icons.Rounded.SmartToy,
+                iconBg = Color(0xFF81B64C),
+                title = "Chess vs Bots",
+                subtitle = "Play offline against 4 AI bots with live tips",
+                onClick = { showOfflineChessBot = true },
+            )
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = Color.White.copy(alpha = 0.07f),
+                modifier = Modifier.padding(start = 58.dp),
+            )
+            SettingsRowItem(
+                icon = Icons.Rounded.School,
+                iconBg = Color(0xFF0A84FF),
+                title = "Learn Chess",
+                subtitle = "8 interactive Coach lessons & chess terms",
+                onClick = { showLearnChess = true },
+            )
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = Color.White.copy(alpha = 0.07f),
+                modifier = Modifier.padding(start = 58.dp),
+            )
+            SettingsRowItem(
+                icon = Icons.Rounded.Style,
+                iconBg = Color(0xFF1E8E6E),
+                title = "Poker vs Bots",
+                subtitle = "Offline Texas Hold'em table with AI players",
+                onClick = { showOfflinePoker = true },
+            )
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = Color.White.copy(alpha = 0.07f),
+                modifier = Modifier.padding(start = 58.dp),
+            )
+            SettingsRowItem(
+                icon = Icons.Rounded.Casino,
+                iconBg = Color(0xFFD97706),
+                title = "Ludo vs Bots",
+                subtitle = "Offline 2–4 player Ludo against AI bots",
+                onClick = { showOfflineLudo = true },
             )
         }
 
@@ -349,6 +464,18 @@ fun SettingsScreen(
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color(0xFF14171D)),
         ) {
+            SettingsRowItem(
+                icon = Icons.Rounded.Security,
+                iconBg = Color(0xFF0A84FF),
+                title = "Two-Factor Auth (2FA)",
+                subtitle = "Authenticator app protection",
+                onClick = onOpenTwoFactor,
+            )
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = Color.White.copy(alpha = 0.07f),
+                modifier = Modifier.padding(start = 58.dp),
+            )
             SettingsRowItem(
                 icon = Icons.Rounded.VerifiedUser,
                 iconBg = Color(0xFF1E8E6E),
@@ -590,6 +717,36 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { showEditDialog = false }) { Text("Cancel") }
             },
+        )
+    }
+
+    if (showOfflineChessBot) {
+        ChessGameDialog(
+            container = container,
+            initialMode = ChessPlayMode.BOT,
+            onDismiss = { showOfflineChessBot = false },
+        )
+    }
+
+    if (showLearnChess) {
+        ChessGameDialog(
+            container = container,
+            initialMode = ChessPlayMode.TUTORIAL,
+            onDismiss = { showLearnChess = false },
+        )
+    }
+
+    if (showOfflinePoker) {
+        OfflinePokerDialog(
+            humanName = user?.bestName?.ifBlank { null } ?: "You",
+            onDismiss = { showOfflinePoker = false },
+        )
+    }
+
+    if (showOfflineLudo) {
+        OfflineLudoDialog(
+            humanName = user?.bestName?.ifBlank { null } ?: "You",
+            onDismiss = { showOfflineLudo = false },
         )
     }
 }

@@ -13,6 +13,8 @@ import com.piccio.app.data.model.LinkedDevice
 import com.piccio.app.data.model.PiccioJson
 import com.piccio.app.data.model.PublicUser
 import com.piccio.app.data.model.RemoteDevicePreKeyBundle
+import com.piccio.app.data.model.TotpSetupResponse
+import com.piccio.app.data.model.TotpStatusResponse
 import com.piccio.app.data.model.UserKeyBundlesResponse
 import com.piccio.app.data.model.UserPresence
 import kotlinx.serialization.SerialName
@@ -20,10 +22,13 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
+import android.net.Uri
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
@@ -43,6 +48,7 @@ private data class LoginRequest(
     @SerialName("device_id") val deviceId: String? = null,
     @SerialName("device_name") val deviceName: String,
     val platform: String = AppConfig.PLATFORM,
+    @SerialName("totp_code") val totpCode: String? = null,
 )
 
 @Serializable
@@ -89,15 +95,14 @@ class AuthRepository(
         return auth
     }
 
-    suspend fun login(username: String, password: String): AuthResponse {
+    suspend fun login(
+        username: String,
+        password: String,
+        totpCode: String? = null,
+    ): AuthResponse {
         val prevUser = vault.currentUser
         val sameAccount = prevUser != null && prevUser.username.equals(username.trim(), ignoreCase = true)
         val reuseDeviceId = if (sameAccount) vault.deviceId else null
-        if (!sameAccount) {
-            // Switching accounts (or fresh login after logout): wipe old local DB & device identity first
-            db.clearAllUserData()
-            vault.clearAllSessionData()
-        }
 
         val body = PiccioJson.encodeToString(
             LoginRequest.serializer(),
@@ -106,13 +111,64 @@ class AuthRepository(
                 password = password,
                 deviceId = reuseDeviceId,
                 deviceName = deviceName(),
+                totpCode = totpCode?.trim()?.takeIf { it.isNotEmpty() },
             ),
         )
+        // Perform network login BEFORE wiping local state so a totp_required 401 never wipes data prematurely
         val raw = apiClient.postJson("/auth/login", body, skipAuth = true)
         val auth = PiccioJson.decodeFromString(AuthResponse.serializer(), raw)
+        if (!sameAccount) {
+            db.clearAllUserData()
+            vault.clearAllSessionData()
+        }
         vault.saveAuthSession(auth)
         ensureE2eeKeysUploaded(deviceId = auth.deviceId, forceUpload = !sameAccount || reuseDeviceId == null)
         return auth
+    }
+
+    // -------------------------------------------------------------------------
+    // Two-Factor Authentication (TOTP) & Piccio Web Companion QR Login
+    // -------------------------------------------------------------------------
+
+    suspend fun getTotpStatus(): Boolean {
+        val raw = apiClient.getString("/auth/2fa/status")
+        return PiccioJson.decodeFromString(TotpStatusResponse.serializer(), raw).totpEnabled
+    }
+
+    suspend fun setupTotp(): TotpSetupResponse {
+        val raw = apiClient.postJson("/auth/2fa/setup", "{}")
+        return PiccioJson.decodeFromString(TotpSetupResponse.serializer(), raw)
+    }
+
+    suspend fun verifyTotp(code: String) {
+        val body = buildJsonObject { put("code", code.trim()) }.toString()
+        apiClient.postJson("/auth/2fa/verify", body)
+    }
+
+    suspend fun disableTotp(password: String, code: String) {
+        val body = buildJsonObject {
+            put("password", password)
+            put("code", code.trim())
+        }.toString()
+        apiClient.postJson("/auth/2fa/disable", body)
+    }
+
+    suspend fun approveWebQrLogin(rawQrOrToken: String, deviceName: String = "Piccio Web") {
+        val trimmed = rawQrOrToken.trim()
+        require(trimmed.isNotEmpty()) { "QR code is empty." }
+        val token = if (trimmed.contains("token=")) {
+            runCatching { Uri.parse(trimmed).getQueryParameter("token") }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: trimmed.substringAfter("token=").substringBefore("&")
+        } else {
+            trimmed
+        }
+        require(token.isNotBlank()) { "Invalid Piccio Web QR code." }
+        val body = buildJsonObject {
+            put("qr_token", token)
+            put("device_name", deviceName)
+        }.toString()
+        apiClient.postJson("/auth/qr/approve", body)
     }
 
     suspend fun logout() {

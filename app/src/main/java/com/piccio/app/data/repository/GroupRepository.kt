@@ -1,8 +1,10 @@
 package com.piccio.app.data.repository
 
 import com.piccio.app.core.network.ApiClient
+import com.piccio.app.core.network.PiccioApiException
 import com.piccio.app.core.network.WebSocketClient
 import com.piccio.app.core.storage.PiccioDatabase
+import com.piccio.app.data.model.ChatMessage
 import com.piccio.app.data.model.GroupDetail
 import com.piccio.app.data.model.GroupInfo
 import com.piccio.app.data.model.GroupMessageInfo
@@ -59,7 +61,23 @@ class GroupRepository(
                 val type = frame["type"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: return@collect
                 if (type == "group.updated") {
                     val gId = frame["group_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: return@collect
+                    val convId = ChatMessage.groupConversationId(gId)
                     runCatching { fetchGroupDetail(gId) }
+                        .onSuccess { detail ->
+                            val myId = chatEngine.currentUserId
+                            if (!myId.isNullOrBlank() && detail.members.none { it.userId == myId }) {
+                                chatEngine.setRestriction(convId, ChatRestriction.NOT_GROUP_MEMBER)
+                            }
+                        }
+                        .onFailure { err ->
+                            val apiErr = err as? PiccioApiException
+                            if (apiErr?.statusCode == 403 ||
+                                apiErr?.code == "forbidden" ||
+                                apiErr?.code == "not_group_member"
+                            ) {
+                                chatEngine.setRestriction(convId, ChatRestriction.NOT_GROUP_MEMBER)
+                            }
+                        }
                     _groupUpdated.tryEmit(gId)
                 }
             }
@@ -179,9 +197,16 @@ class GroupRepository(
 
     suspend fun removeMember(groupId: String, userId: String) {
         apiClient.delete("/groups/$groupId/members/$userId")
-        runCatching {
-            fetchGroupDetail(groupId)
-            chatEngine.rotateAndDistributeGroupKeys(groupId)
+        if (userId == chatEngine.currentUserId) {
+            chatEngine.setRestriction(
+                ChatMessage.groupConversationId(groupId),
+                ChatRestriction.NOT_GROUP_MEMBER,
+            )
+        } else {
+            runCatching {
+                fetchGroupDetail(groupId)
+                chatEngine.rotateAndDistributeGroupKeys(groupId)
+            }
         }
         _groupUpdated.tryEmit(groupId)
     }

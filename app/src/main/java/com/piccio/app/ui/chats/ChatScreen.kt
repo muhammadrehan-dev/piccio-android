@@ -9,6 +9,7 @@ import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import android.util.Patterns
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,9 +17,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -61,8 +65,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallMade
 import androidx.compose.material.icons.automirrored.rounded.CallMissed
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
+import androidx.compose.material.icons.automirrored.rounded.Forward
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.Block
@@ -90,8 +96,12 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -114,6 +124,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -170,7 +181,15 @@ import com.piccio.app.data.model.GroupMember
 import com.piccio.app.data.model.MessageKind
 import com.piccio.app.data.model.MessageStatus
 import com.piccio.app.data.model.PiccioJson
+import com.piccio.app.data.model.ReplyReference
 import com.piccio.app.data.repository.ChatRestriction
+import com.piccio.app.ui.games.ActiveGameKind
+import com.piccio.app.ui.games.ActivitiesLauncherSheet
+import com.piccio.app.ui.games.ChessGameDialog
+import com.piccio.app.ui.games.LudoGameDialog
+import com.piccio.app.ui.games.PokerGameDialog
+import com.piccio.app.ui.music.ChatJamBanner
+import com.piccio.app.ui.music.MusicJamSheet
 import com.piccio.app.ui.theme.PiccioColors
 import com.piccio.app.ui.theme.glassSurface
 import kotlinx.coroutines.Dispatchers
@@ -204,14 +223,15 @@ private object ChatUiPalette {
     val PrimaryText = Color(0xFFFFFFFF)
     val SecondaryText = Color(0xFF8E95A3)
     val TimeText = Color(0xFF8E95A3)
-    val OutgoingTimeText = Color(0xFFB3E8EF)
-    val ReadBlueTick = Color(0xFF7CEEFF)
+    val OutgoingTimeText = Color(0x99FFFFFF)
+    val ReadBlueTick = Color(0xFF69F0AE) // luminous mint-teal: sharp contrast on #0A7D8F outgoing bubble
+    val HeaderActionIcon = Color(0xFFEBEBF5)
     val ComposerBg = Color(0xFF0E1014)
     val InputFill = Color(0xFF1C1F26)
     val InputBorder = Color(0xFF2D323D)
     val SheetBg = Color(0xFF14171E)
     val Danger = Color(0xFFFF453A)
-    val AvatarTint = Color(0xFF1F2735)
+    val AvatarTint = Color(0xFF20242C)
 }
 
 private enum class VoiceRecMode {
@@ -312,7 +332,11 @@ fun ChatScreen(
     val view = LocalView.current
     val scope = rememberCoroutineScope()
 
-    val messages by container.db.observeMessages(conversationId).collectAsState(initial = emptyList())
+    // Load ALL messages from SQLCipher on one stable Flow (zero artificial 50/200 cap, zero list reset flicker)
+    val messages by remember(conversationId) {
+        container.db.observeMessages(conversationId, limit = 0)
+    }.collectAsState(initial = emptyList())
+    val pinnedMessage by container.db.observePinnedMessage(conversationId).collectAsState(initial = null)
     val conversations by container.db.observeConversations().collectAsState(initial = emptyList())
     val presenceMap by container.chatEngine.presenceMap.collectAsState()
     val typingMap by container.chatEngine.typingMap.collectAsState()
@@ -332,6 +356,7 @@ fun ChatScreen(
         peerUserId != null && outgoingRequests.any { it.userId == peerUserId }
     }
     var groupMembers by remember(groupId) { mutableStateOf<List<GroupMember>>(emptyList()) }
+    var groupEditInfoPolicy by remember(groupId) { mutableStateOf("admins") }
     var memberAvatars by remember(groupId) { mutableStateOf<Map<String, String?>>(emptyMap()) }
     var socialActionBusy by remember { mutableStateOf(false) }
 
@@ -377,6 +402,8 @@ fun ChatScreen(
     var showEmojiPicker by remember { mutableStateOf(false) }
     var emojiOpenedAtMs by remember { mutableLongStateOf(0L) }
     var editingMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    var replyingToMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    var forwardingMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var selectedActionMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var pendingDeleteMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var messageInfoTarget by remember { mutableStateOf<ChatMessage?>(null) }
@@ -390,6 +417,16 @@ fun ChatScreen(
     val inputInteractionSource = remember { MutableInteractionSource() }
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
+
+    fun dismissKeyboard() {
+        showEmojiPicker = false
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        runCatching {
+            val imm = context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+            imm?.hideSoftInputFromWindow(view.windowToken, 0)
+        }
+    }
 
     // Close emoji keyboard cleanly whenever user taps the text field or system IME opens
     LaunchedEffect(inputInteractionSource) {
@@ -429,6 +466,41 @@ fun ChatScreen(
 
     // Global app-wide voice player state (keeps playing when leaving chat & supports scrubbing anywhere)
     val voiceState by container.voicePlayer.state.collectAsState()
+    val jamState by container.jamEngine.state.collectAsState()
+    val pokerTables by container.gameEngine.pokerTables.collectAsState()
+    val chessGames by container.gameEngine.chessGames.collectAsState()
+    val ludoGames by container.gameEngine.ludoGames.collectAsState()
+
+    var showActivitiesSheet by remember { mutableStateOf(false) }
+    var showMusicJamSheet by remember { mutableStateOf(false) }
+    var activeGameDialog by remember { mutableStateOf<ActiveGameKind?>(null) }
+    var pendingGameVoiceAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    // Drop keyboard whenever any game, music jam, or activities sheet opens
+    LaunchedEffect(activeGameDialog, showActivitiesSheet, showMusicJamSheet) {
+        if (activeGameDialog != null || showActivitiesSheet || showMusicJamSheet) {
+            dismissKeyboard()
+        }
+    }
+
+    val gameVoiceMicLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) pendingGameVoiceAction?.invoke()
+        else onShowMessage("Microphone permission is required for drop-in voice chat")
+        pendingGameVoiceAction = null
+    }
+
+    fun ensureGameMicPermission(onGranted: () -> Unit) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            onGranted()
+        } else {
+            pendingGameVoiceAction = onGranted
+            gameVoiceMicLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     val density = LocalDensity.current
     val imeBottomPx = WindowInsets.ime.getBottom(density)
@@ -463,13 +535,31 @@ fun ChatScreen(
     }
 
     suspend fun refreshGroupState(gId: String) {
-        val detail = runCatching { container.groupRepo.fetchGroupDetail(gId) }.getOrNull() ?: return
+        val result = runCatching { container.groupRepo.fetchGroupDetail(gId) }
+        val detail = result.getOrElse { err ->
+            val apiErr = err as? com.piccio.app.core.network.PiccioApiException
+            if (apiErr?.statusCode == 403 ||
+                apiErr?.code == "forbidden" ||
+                apiErr?.code == "not_group_member"
+            ) {
+                container.chatEngine.setRestriction(conversationId, ChatRestriction.NOT_GROUP_MEMBER)
+            }
+            return
+        }
         groupMembers = detail.members
+        groupEditInfoPolicy = detail.group.editInfoPolicy
         memberAvatars = detail.members.associate { m ->
             m.userId to (m.avatarUrl?.takeIf { it.isNotBlank() }
                 ?: runCatching { container.db.getContact(m.userId)?.avatarUrl }.getOrNull())
         }
         val myId = container.vault.currentUser?.id
+        val isStillMember = myId.isNullOrBlank() || detail.members.any { it.userId == myId }
+        if (!isStillMember) {
+            container.chatEngine.setRestriction(conversationId, ChatRestriction.NOT_GROUP_MEMBER)
+            return
+        } else if (container.chatEngine.chatRestrictions.value[conversationId] == ChatRestriction.NOT_GROUP_MEMBER) {
+            container.chatEngine.clearRestriction(conversationId)
+        }
         val amAdmin = detail.members.any { it.userId == myId && it.isAdmin }
         if (detail.group.sendMessagePolicy.equals("admins", ignoreCase = true) && !amAdmin) {
             container.chatEngine.setRestriction(conversationId, ChatRestriction.GROUP_ADMINS_ONLY)
@@ -482,6 +572,10 @@ fun ChatScreen(
         container.chatEngine.activeConversationId = conversationId
         container.chatEngine.markConversationRead(conversationId)
         container.notifications.cancelMessageNotification(conversationId)
+        container.jamEngine.requestSync(peerUserId, groupId)
+        if (isGroup && groupId != null) container.gameEngine.pokerSync(groupId)
+        container.gameEngine.chessSync(peerUserId, groupId)
+        container.gameEngine.ludoSync(peerUserId, groupId)
         if (!isGroup && peerUserId != null) {
             container.chatEngine.fetchAndSubscribePresence(peerUserId)
             launch {
@@ -906,7 +1000,7 @@ fun ChatScreen(
         if (messages.isEmpty()) return@remember emptyList<ChatListItem>()
         val chronological = ArrayList<ChatListItem>(messages.size + 4)
         var lastDayKey: String? = null
-        val dayKeyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val dayKeyFmt = DAY_KEY_FMT.get()!!
 
         for (i in messages.indices) {
             val msg = messages[i]
@@ -1022,15 +1116,15 @@ fun ChatScreen(
                                 Icon(
                                     Icons.Rounded.Groups,
                                     contentDescription = null,
-                                    tint = ChatUiPalette.IosBlue,
-                                    modifier = Modifier.size(22.dp),
+                                    tint = Color.White.copy(alpha = 0.86f),
+                                    modifier = Modifier.size(21.dp),
                                 )
                             } else {
                                 Text(
                                     text = title.firstOrNull()?.uppercase() ?: "?",
-                                    color = ChatUiPalette.IosBlue,
+                                    color = Color.White.copy(alpha = 0.88f),
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 16.sp,
+                                    fontSize = 15.5.sp,
                                 )
                             }
                         }
@@ -1054,10 +1148,33 @@ fun ChatScreen(
                         }
                     }
 
-                    // Video & Voice call icons (outlined iOS Blue)
-                    val callsDisabled = isPeerBlocked || activeRestriction == ChatRestriction.BLOCKED_BY_PEER
+                    // Play & Music Jam Hub + Video & Voice call icons (refined minimal iOS soft white)
+                    val isNotGroupMember = isGroup && activeRestriction == ChatRestriction.NOT_GROUP_MEMBER
+                    val callsDisabled = isPeerBlocked ||
+                        activeRestriction == ChatRestriction.BLOCKED_BY_PEER ||
+                        isNotGroupMember
+                    IconButton(
+                        onClick = {
+                            dismissKeyboard()
+                            if (isNotGroupMember) {
+                                onShowMessage("You are no longer a member of this group")
+                            } else {
+                                showActivitiesSheet = true
+                            }
+                        },
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SportsEsports,
+                            contentDescription = "Music & Games",
+                            tint = if (isNotGroupMember) ChatUiPalette.SecondaryText else ChatUiPalette.HeaderActionIcon,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
                     IconButton(onClick = {
+                        dismissKeyboard()
                         when {
+                            isNotGroupMember -> onShowMessage("You are no longer a member of this group")
                             isPeerBlocked -> onShowMessage("Unblock $title to place a video call")
                             activeRestriction == ChatRestriction.BLOCKED_BY_PEER ->
                                 onShowMessage("$title has blocked you. You can't call.")
@@ -1067,12 +1184,14 @@ fun ChatScreen(
                         Icon(
                             imageVector = Icons.Outlined.Videocam,
                             contentDescription = "Video Call",
-                            tint = if (callsDisabled) ChatUiPalette.SecondaryText else ChatUiPalette.IosBlue,
-                            modifier = Modifier.size(26.dp),
+                            tint = if (callsDisabled) ChatUiPalette.SecondaryText else ChatUiPalette.HeaderActionIcon,
+                            modifier = Modifier.size(25.dp),
                         )
                     }
                     IconButton(onClick = {
+                        dismissKeyboard()
                         when {
+                            isNotGroupMember -> onShowMessage("You are no longer a member of this group")
                             isPeerBlocked -> onShowMessage("Unblock $title to place a voice call")
                             activeRestriction == ChatRestriction.BLOCKED_BY_PEER ->
                                 onShowMessage("$title has blocked you. You can't call.")
@@ -1082,8 +1201,8 @@ fun ChatScreen(
                         Icon(
                             imageVector = Icons.Outlined.Call,
                             contentDescription = "Voice Call",
-                            tint = if (callsDisabled) ChatUiPalette.SecondaryText else ChatUiPalette.IosBlue,
-                            modifier = Modifier.size(23.dp),
+                            tint = if (callsDisabled) ChatUiPalette.SecondaryText else ChatUiPalette.HeaderActionIcon,
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }
@@ -1097,6 +1216,169 @@ fun ChatScreen(
                 color = ChatUiPalette.IosBlue,
                 trackColor = ChatUiPalette.HeaderBg,
             )
+        }
+
+        // Active Music Jam Banner for this chat
+        if (jamState.active && jamState.conversationId == conversationId && jamState.track != null) {
+            ChatJamBanner(
+                jamState = jamState,
+                onTogglePlay = {
+                    val act = if (jamState.isPlaying) "pause" else "play"
+                    container.jamEngine.sendControl(peerUserId, groupId, act, positionMs = jamState.positionMs)
+                },
+                onNext = {
+                    container.jamEngine.sendControl(peerUserId, groupId, "next")
+                },
+                onStop = {
+                    container.jamEngine.sendControl(peerUserId, groupId, "stop")
+                    onShowMessage("Music jam stopped")
+                },
+                onOpenSheet = { showMusicJamSheet = true },
+            )
+        }
+
+        // Active Multiplayer Game Banner for this chat
+        val livePoker = if (isGroup && groupId != null) pokerTables[groupId]?.takeIf { it.players.isNotEmpty() } else null
+        val liveChess = chessGames[conversationId]?.takeIf { it.status == "waiting" || it.status == "active" }
+        val liveLudo = ludoGames[conversationId]?.takeIf { it.phase == "waiting" || it.phase == "playing" }
+        val activeBannerGame: Pair<ActiveGameKind, String>? = when {
+            livePoker != null -> ActiveGameKind.POKER to "Texas Hold'em Poker (${livePoker.players.size} seated • Pot ${livePoker.pot})"
+            liveChess != null -> ActiveGameKind.CHESS to "1v1 Chess (${liveChess.status})"
+            liveLudo != null -> ActiveGameKind.LUDO to "Ludo (${liveLudo.players.size} players)"
+            else -> null
+        }
+        activeBannerGame?.let { (kind, label) ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF101920))
+                    .clickable {
+                        dismissKeyboard()
+                        activeGameDialog = kind
+                    }
+                    .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.SportsEsports, null, tint = Color(0xFF30D158), modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = label,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "Open",
+                    color = ChatUiPalette.IosBlue,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                )
+                IconButton(
+                    onClick = {
+                        when (kind) {
+                            ActiveGameKind.POKER -> if (groupId != null) {
+                                container.gameEngine.leaveOrClosePoker(groupId, currentUserId)
+                            }
+                            ActiveGameKind.CHESS -> container.gameEngine.closeChess(conversationId, peerUserId, groupId)
+                            ActiveGameKind.LUDO -> container.gameEngine.closeLudo(conversationId, peerUserId, groupId)
+                        }
+                        onShowMessage("Closed ${kind.label}")
+                    },
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Leave / Close Game",
+                        tint = ChatUiPalette.SecondaryText,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = ChatUiPalette.HeaderDivider)
+        }
+
+        val myIdForPin = container.vault.currentUser?.id
+        val amGroupAdmin = isGroup && groupMembers.any { it.userId == myIdForPin && it.isAdmin }
+        val canPinInChat = !isGroup || amGroupAdmin || groupEditInfoPolicy.equals("all", ignoreCase = true)
+
+        // Pinned Message Banner (WhatsApp / Telegram style)
+        pinnedMessage?.let { pin ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF131720))
+                    .clickable {
+                        val idx = listItems.indexOfFirst {
+                            it is ChatListItem.MsgItem &&
+                                (it.message.id == pin.messageId || it.message.clientMsgId == pin.messageId)
+                        }
+                        if (idx >= 0) {
+                            scope.launch { listState.animateScrollToItem(idx) }
+                        }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(ChatUiPalette.IosBlue),
+                )
+                Spacer(Modifier.width(10.dp))
+                Icon(
+                    imageVector = Icons.Rounded.PushPin,
+                    contentDescription = "Pinned",
+                    tint = ChatUiPalette.IosBlue,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Pinned message",
+                        color = ChatUiPalette.IosBlue,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = pin.preview,
+                        color = Color.White.copy(alpha = 0.88f),
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (canPinInChat) {
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                val target = messages.firstOrNull {
+                                    it.id == pin.messageId || it.clientMsgId == pin.messageId
+                                }
+                                if (target != null) {
+                                    runCatching { container.chatEngine.pinMessage(target, pin = false) }
+                                } else {
+                                    container.db.clearPinnedMessage(conversationId)
+                                }
+                            }
+                        },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Unpin",
+                            tint = ChatUiPalette.SecondaryText,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = ChatUiPalette.HeaderDivider)
         }
 
         // 2. Doodle Wallpaper + Messages List
@@ -1114,7 +1396,23 @@ fun ChatScreen(
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                items(listItems, key = { it.key }) { item ->
+                items(
+                    items = listItems,
+                    key = { it.key },
+                    contentType = { item ->
+                        when (item) {
+                            is ChatListItem.DateHeader -> 0
+                            is ChatListItem.MsgItem -> when {
+                                item.message.isDeleted -> 1
+                                item.message.kind == MessageKind.CALL -> 2
+                                item.message.kind == MessageKind.IMAGE -> 3
+                                item.message.kind == MessageKind.AUDIO -> 4
+                                item.message.isOutgoing -> 5
+                                else -> 6
+                            }
+                        }
+                    },
+                ) { item ->
                     when (item) {
                         is ChatListItem.DateHeader -> DateSeparatorPill(item.label)
                         is ChatListItem.MsgItem -> {
@@ -1152,19 +1450,53 @@ fun ChatScreen(
                                     onOpenMedia = { openMedia(msg) },
                                     onOpenUrl = { url ->
                                         runCatching {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                            val normalized = if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
+                                                url
+                                            } else {
+                                                "https://$url"
+                                            }
+                                            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(normalized)).apply {
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            context.startActivity(viewIntent)
+                                        }.onFailure {
+                                            onShowMessage("Could not open link")
+                                        }
+                                    },
+                                    onSwipeReply = {
+                                        if (!msg.isDeleted && activeRestriction != ChatRestriction.NOT_GROUP_MEMBER) {
+                                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                            editingMessage = null
+                                            replyingToMessage = msg
+                                            showEmojiPicker = false
+                                            runCatching { inputFocusRequester.requestFocus() }
+                                            keyboardController?.show()
                                         }
                                     },
                                     onLongPress = {
-                                        if (!msg.isDeleted) {
-                                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                            keyboardController?.hide()
-                                            showEmojiPicker = false
-                                            selectedActionMessage = msg
-                                        }
+                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                        keyboardController?.hide()
+                                        showEmojiPicker = false
+                                        selectedActionMessage = msg
                                     },
                                     onOpenReactionsSheet = { tappedEmoji ->
                                         reactionsDetailTarget = msg.id to tappedEmoji
+                                    },
+                                    resolveReplySender = { senderId ->
+                                        when {
+                                            senderId == currentUserId -> "You"
+                                            isGroup -> senderProfiles[senderId]?.first ?: "Member"
+                                            else -> liveTitle
+                                        }
+                                    },
+                                    onTapReplyQuote = { refId ->
+                                        val idx = listItems.indexOfFirst {
+                                            it is ChatListItem.MsgItem &&
+                                                (it.message.id == refId || it.message.clientMsgId == refId)
+                                        }
+                                        if (idx >= 0) {
+                                            scope.launch { listState.animateScrollToItem(idx) }
+                                        }
                                     },
                                 )
                             }
@@ -1231,6 +1563,7 @@ fun ChatScreen(
             Column {
                 HorizontalDivider(thickness = 0.6.dp, color = ChatUiPalette.HeaderDivider)
                 val activeEdit = editingMessage
+                val activeReply = replyingToMessage
                 if (activeEdit != null && voiceMode == VoiceRecMode.IDLE) {
                     Row(
                         modifier = Modifier
@@ -1279,6 +1612,62 @@ fun ChatScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Cancel Edit",
+                                tint = ChatUiPalette.SecondaryText,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = ChatUiPalette.HeaderDivider)
+                } else if (activeReply != null && voiceMode == VoiceRecMode.IDLE) {
+                    val replyAuthor = when {
+                        activeReply.isOutgoing -> "You"
+                        isGroup -> senderProfiles[activeReply.senderUserId]?.first ?: "Member"
+                        else -> liveTitle
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF141820))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(32.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color(0xFF7CEEFF)),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Reply,
+                            contentDescription = null,
+                            tint = Color(0xFF7CEEFF),
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Replying to $replyAuthor",
+                                color = Color(0xFF7CEEFF),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = activeReply.previewText.ifBlank { "Message" },
+                                color = ChatUiPalette.SecondaryText,
+                                fontSize = 12.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(
+                            onClick = { replyingToMessage = null },
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Cancel Reply",
                                 tint = ChatUiPalette.SecondaryText,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -1406,6 +1795,28 @@ fun ChatScreen(
                                 )
                             }
                         }
+                    }
+                } else if (activeRestriction == ChatRestriction.NOT_GROUP_MEMBER && isGroup) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Block,
+                            contentDescription = null,
+                            tint = ChatUiPalette.SecondaryText,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "You are no longer a member of this group",
+                            color = ChatUiPalette.SecondaryText,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
                     }
                 } else if (activeRestriction == ChatRestriction.GROUP_ADMINS_ONLY) {
                     Box(
@@ -1776,8 +2187,10 @@ fun ChatScreen(
                                         .clickable {
                                             val textToSend = inputText.trim()
                                             val editTarget = editingMessage
+                                            val replyTarget = replyingToMessage
                                             inputText = ""
                                             editingMessage = null
+                                            replyingToMessage = null
                                             if (isTypingSent) {
                                                 isTypingSent = false
                                                 container.chatEngine.sendTyping(peerUserId, groupId, false)
@@ -1788,11 +2201,19 @@ fun ChatScreen(
                                                         container.chatEngine.editMessage(editTarget, textToSend)
                                                     }.onFailure { onShowMessage("Edit failed: ${it.message}") }
                                                 } else {
+                                                    val ref = replyTarget?.let { r ->
+                                                        ReplyReference(
+                                                            messageId = r.id,
+                                                            senderUserId = r.senderUserId,
+                                                            preview = r.previewText.take(100),
+                                                        )
+                                                    }
                                                     runCatching {
                                                         container.chatEngine.sendTextMessage(
                                                             recipientUserId = peerUserId,
                                                             groupId = groupId,
                                                             text = textToSend,
+                                                            replyTo = ref,
                                                         )
                                                     }.onFailure { onShowMessage("Send failed: ${it.message}") }
                                                 }
@@ -1939,10 +2360,18 @@ fun ChatScreen(
     }
 
     selectedActionMessage?.let { targetMsg ->
+        val isCurrentlyPinned = pinnedMessage?.let {
+            it.messageId == targetMsg.id || it.messageId == targetMsg.clientMsgId
+        } == true
+        val myIdPin = container.vault.currentUser?.id
+        val amAdminPin = isGroup && groupMembers.any { it.userId == myIdPin && it.isAdmin }
+        val allowPin = !isGroup || amAdminPin || groupEditInfoPolicy.equals("all", ignoreCase = true)
         MessageActionsSheet(
             message = targetMsg,
             currentUserId = currentUserId,
             showMessageInfo = isGroup && groupId != null,
+            canPin = allowPin,
+            isPinned = isCurrentlyPinned,
             onDismiss = { selectedActionMessage = null },
             onReact = { emoji ->
                 scope.launch {
@@ -1950,16 +2379,55 @@ fun ChatScreen(
                         .onFailure { onShowMessage("Reaction failed: ${it.message}") }
                 }
             },
+            onReply = {
+                editingMessage = null
+                replyingToMessage = targetMsg
+                showEmojiPicker = false
+                runCatching { inputFocusRequester.requestFocus() }
+                keyboardController?.show()
+            },
+            onForward = {
+                forwardingMessage = targetMsg
+            },
+            onTogglePin = {
+                scope.launch {
+                    runCatching { container.chatEngine.pinMessage(targetMsg, pin = !isCurrentlyPinned) }
+                        .onSuccess {
+                            onShowMessage(if (isCurrentlyPinned) "Message unpinned" else "Message pinned")
+                        }
+                        .onFailure { onShowMessage("Pin failed: ${it.message}") }
+                }
+            },
+            onToggleStar = {
+                scope.launch {
+                    container.chatEngine.toggleStarMessage(targetMsg)
+                    onShowMessage(if (targetMsg.isStarred) "Removed from Starred" else "Message starred")
+                }
+            },
             onCopy = {
                 clipboardManager.setText(AnnotatedString(targetMsg.text))
                 onShowMessage("Copied to clipboard")
             },
             onEdit = {
+                replyingToMessage = null
                 editingMessage = targetMsg
                 inputText = targetMsg.text
                 showEmojiPicker = false
                 runCatching { inputFocusRequester.requestFocus() }
                 keyboardController?.show()
+            },
+            onDeleteForMe = {
+                if (editingMessage?.id == targetMsg.id) {
+                    editingMessage = null
+                    inputText = ""
+                }
+                if (replyingToMessage?.id == targetMsg.id) {
+                    replyingToMessage = null
+                }
+                scope.launch {
+                    runCatching { container.chatEngine.deleteMessageForMe(targetMsg) }
+                        .onFailure { onShowMessage("Delete failed: ${it.message}") }
+                }
             },
             onRequestDelete = {
                 pendingDeleteMessage = targetMsg
@@ -1967,6 +2435,29 @@ fun ChatScreen(
             onOpenMessageInfo = {
                 messageInfoTarget = targetMsg
             },
+        )
+    }
+
+    forwardingMessage?.let { srcMsg ->
+        ForwardMessageSheet(
+            conversations = conversations,
+            onSelectConversation = { dest ->
+                forwardingMessage = null
+                scope.launch {
+                    runCatching {
+                        container.chatEngine.forwardMessage(
+                            source = srcMsg,
+                            recipientUserId = if (dest.isGroup) null else dest.peerUserId,
+                            groupId = if (dest.isGroup) dest.groupId else null,
+                        )
+                    }.onSuccess {
+                        onShowMessage("Forwarded to ${dest.title}")
+                    }.onFailure {
+                        onShowMessage("Forward failed: ${it.message}")
+                    }
+                }
+            },
+            onDismiss = { forwardingMessage = null },
         )
     }
 
@@ -2111,9 +2602,86 @@ fun ChatScreen(
                         },
                     )
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    AttachOption(
+                        icon = Icons.Rounded.MusicNote,
+                        label = "Music Jam",
+                        bg = Color(0xFF0A84FF).copy(alpha = 0.22f),
+                        tint = Color(0xFF4DA6FF),
+                        onClick = {
+                            showAttachSheet = false
+                            showMusicJamSheet = true
+                        },
+                    )
+                    AttachOption(
+                        icon = Icons.Rounded.SportsEsports,
+                        label = "Games",
+                        bg = Color(0xFF30D158).copy(alpha = 0.20f),
+                        tint = Color(0xFF30D158),
+                        onClick = {
+                            showAttachSheet = false
+                            showActivitiesSheet = true
+                        },
+                    )
+                }
             }
             Spacer(Modifier.height(22.dp))
         }
+    }
+
+    if (showActivitiesSheet) {
+        ActivitiesLauncherSheet(
+            isGroup = isGroup,
+            onOpenMusicJam = { showMusicJamSheet = true },
+            onOpenGame = { kind -> activeGameDialog = kind },
+            onDismiss = { showActivitiesSheet = false },
+        )
+    }
+
+    if (showMusicJamSheet) {
+        MusicJamSheet(
+            container = container,
+            peerUserId = peerUserId,
+            groupId = groupId,
+            onDismiss = { showMusicJamSheet = false },
+            onShowMessage = onShowMessage,
+        )
+    }
+
+    when (activeGameDialog) {
+        ActiveGameKind.POKER -> if (isGroup && groupId != null) {
+            PokerGameDialog(
+                container = container,
+                groupId = groupId,
+                groupMembers = groupMembers,
+                onEnsureMicPermission = ::ensureGameMicPermission,
+                onShowMessage = onShowMessage,
+                onDismiss = { activeGameDialog = null },
+            )
+        }
+
+        ActiveGameKind.CHESS -> ChessGameDialog(
+            container = container,
+            conversationId = conversationId,
+            peerUserId = peerUserId,
+            groupId = groupId,
+            onEnsureMicPermission = ::ensureGameMicPermission,
+            onDismiss = { activeGameDialog = null },
+        )
+
+        ActiveGameKind.LUDO -> LudoGameDialog(
+            container = container,
+            conversationId = conversationId,
+            peerUserId = peerUserId,
+            groupId = groupId,
+            onEnsureMicPermission = ::ensureGameMicPermission,
+            onDismiss = { activeGameDialog = null },
+        )
+
+        null -> Unit
     }
 
     previewPhoto?.let { (file, msg) ->
@@ -2188,7 +2756,8 @@ private fun DateSeparatorPill(label: String) {
  */
 @Composable
 private fun WhatsAppDoodleWallpaper(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier.background(ChatUiPalette.WallpaperBg)) {
+    // Cache static vector doodles in a single GPU layer so LazyColumn scrolls at silky 60fps
+    Canvas(modifier = modifier.graphicsLayer().background(ChatUiPalette.WallpaperBg)) {
         val tile = 132.dp.toPx()
         val stroke = Stroke(width = 1.4.dp.toPx())
         val doodleColor = ChatUiPalette.WallpaperDoodle.copy(alpha = 0.65f)
@@ -2335,7 +2904,6 @@ private fun LightCallEventBubble(
         Row(
             modifier = Modifier
                 .widthIn(min = 176.dp, max = 232.dp)
-                .shadow(0.8.dp, bubbleShape)
                 .clip(bubbleShape)
                 .background(if (msg.isOutgoing) ChatUiPalette.OutgoingBubble else ChatUiPalette.IncomingBubble)
                 .clickable { onCallBack(callType) }
@@ -2436,12 +3004,15 @@ private fun LightMessageBubble(
     onSeekVoice: (Float) -> Unit,
     onOpenMedia: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    onSwipeReply: () -> Unit = {},
     onLongPress: () -> Unit,
     onOpenReactionsSheet: (String?) -> Unit,
+    resolveReplySender: (String) -> String = { "Message" },
+    onTapReplyQuote: (String) -> Unit = {},
 ) {
     val isOut = msg.isOutgoing
     val canRetry = isOut && !msg.isDeleted && (msg.status == MessageStatus.FAILED || msg.status == MessageStatus.PENDING)
-    val timeStr = formatBubbleTime(msg.createdAtMs)
+    val timeStr = remember(msg.id, msg.createdAtMs) { formatBubbleTime(msg.createdAtMs) }
     val timeColor = if (isOut) ChatUiPalette.OutgoingTimeText else ChatUiPalette.TimeText
     val bubbleShape = remember(isOut, showTail) {
         WhatsAppBubbleShape(isOutgoing = isOut, showTail = showTail)
@@ -2456,9 +3027,82 @@ private fun LightMessageBubble(
         GROUP_SENDER_COLORS[(msg.senderUserId.hashCode() and 0x7fffffff) % GROUP_SENDER_COLORS.size]
     }
 
+    val density = LocalDensity.current
+    val swipeTriggerPx = remember(density) { with(density) { 54.dp.toPx() } }
+    val swipeMaxPx = remember(density) { with(density) { 74.dp.toPx() } }
+    var rawSwipePx by remember(msg.id) { mutableFloatStateOf(0f) }
+    var isDraggingSwipe by remember(msg.id) { mutableStateOf(false) }
+    val animatedSwipePx by animateFloatAsState(
+        targetValue = rawSwipePx,
+        animationSpec = if (isDraggingSwipe) tween(0) else spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
+        label = "swipe_reply",
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .let { mod ->
+                if (!msg.isDeleted) {
+                    mod.pointerInput(msg.id) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { isDraggingSwipe = true },
+                            onHorizontalDrag = { change, dragAmount ->
+                                val next = (rawSwipePx + dragAmount).coerceIn(0f, swipeMaxPx)
+                                if (next > 0f || rawSwipePx > 0f) {
+                                    change.consume()
+                                    rawSwipePx = next
+                                }
+                            },
+                            onDragEnd = {
+                                val fire = rawSwipePx >= swipeTriggerPx
+                                isDraggingSwipe = false
+                                rawSwipePx = 0f
+                                if (fire) onSwipeReply()
+                            },
+                            onDragCancel = {
+                                isDraggingSwipe = false
+                                rawSwipePx = 0f
+                            },
+                        )
+                    }
+                } else {
+                    mod
+                }
+            },
+    ) {
+        // Peeking circular Reply indicator on left edge during swipe
+        val swipeFraction = (animatedSwipePx / swipeTriggerPx).coerceIn(0f, 1f)
+        if (swipeFraction > 0.08f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 6.dp)
+                    .size(30.dp)
+                    .graphicsLayer {
+                        alpha = swipeFraction
+                        scaleX = 0.65f + 0.35f * swipeFraction
+                        scaleY = 0.65f + 0.35f * swipeFraction
+                    }
+                    .clip(CircleShape)
+                    .background(
+                        if (swipeFraction >= 0.98f) ChatUiPalette.IosBlue
+                        else Color(0xCC1E2430),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Reply,
+                    contentDescription = "Reply",
+                    tint = Color.White,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer { translationX = animatedSwipePx }
             .padding(vertical = 1.dp),
         horizontalArrangement = if (isOut) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom,
@@ -2499,19 +3143,12 @@ private fun LightMessageBubble(
         ) {
         Column(
             modifier = Modifier
-                .shadow(1.dp, bubbleShape)
                 .clip(bubbleShape)
                 .background(if (isOut) ChatUiPalette.OutgoingBubble else ChatUiPalette.IncomingBubble)
-                .let { mod ->
-                    if (!msg.isDeleted) {
-                        mod.combinedClickable(
-                            onClick = { if (canRetry) onRetry() },
-                            onLongClick = onLongPress,
-                        )
-                    } else {
-                        mod
-                    }
-                }
+                .combinedClickable(
+                    onClick = { if (canRetry) onRetry() },
+                    onLongClick = onLongPress,
+                )
                 .padding(
                     start = when {
                         isImageMsg && !isOut && showTail -> 10.dp
@@ -2574,6 +3211,71 @@ private fun LightMessageBubble(
                     }
                 }
             } else {
+            if (msg.isForwarded) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(
+                        start = if (isImageMsg) 8.dp else 0.dp,
+                        bottom = 3.dp,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Forward,
+                        contentDescription = null,
+                        tint = timeColor.copy(alpha = 0.9f),
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "Forwarded",
+                        fontSize = 11.5.sp,
+                        fontStyle = FontStyle.Italic,
+                        color = timeColor.copy(alpha = 0.9f),
+                    )
+                }
+            }
+            msg.replyTo?.let { reply ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = if (isImageMsg) 6.dp else 0.dp,
+                            end = if (isImageMsg) 6.dp else 0.dp,
+                            bottom = 5.dp,
+                        )
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.24f))
+                        .clickable { onTapReplyQuote(reply.messageId) }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(if (isOut) Color(0xFF7CEEFF) else ChatUiPalette.IosBlue),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = resolveReplySender(reply.senderUserId),
+                            color = if (isOut) Color(0xFF7CEEFF) else ChatUiPalette.IosBlue,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = reply.preview,
+                            color = Color.White.copy(alpha = 0.80f),
+                            fontSize = 12.5.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
             val imageMedia = msg.media
             if (msg.kind == MessageKind.IMAGE && imageMedia != null) {
                 val localFile = imageMedia.localPath?.let { File(it) }?.takeIf { it.exists() }
@@ -2862,13 +3564,15 @@ private fun LightMessageBubble(
             }
 
             val isCompactShortText = msg.media == null &&
+                msg.replyTo == null &&
+                !msg.isForwarded &&
                 msg.text.isNotBlank() &&
-                msg.text.length <= (if (msg.isEdited) 18 else 24) &&
+                msg.text.length <= (if (msg.isEdited || msg.isStarred) 16 else 24) &&
                 !msg.text.contains('\n')
 
             if (!isVoiceOnly && !isImageOnly) {
                 if (isCompactShortText) {
-                    val annotated = remember(msg.text) { buildLinkifiedText(msg.text) }
+                    val annotated = remember(msg.text, isOut) { buildLinkifiedText(msg.text, isOut) }
                     Row(verticalAlignment = Alignment.Bottom) {
                         LinkableMessageText(
                             annotated = annotated,
@@ -2879,6 +3583,15 @@ private fun LightMessageBubble(
                         )
                         Spacer(Modifier.width(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (msg.isStarred) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Star,
+                                    contentDescription = "Starred",
+                                    tint = Color(0xFFFFD60A),
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Spacer(Modifier.width(3.dp))
+                            }
                             if (msg.isEdited) {
                                 Text(
                                     text = "Edited",
@@ -2904,7 +3617,7 @@ private fun LightMessageBubble(
                 } else {
                     if (msg.text.isNotBlank()) {
                         if (msg.media != null) Spacer(Modifier.height(5.dp))
-                        val annotated = remember(msg.text) { buildLinkifiedText(msg.text) }
+                        val annotated = remember(msg.text, isOut) { buildLinkifiedText(msg.text, isOut) }
                         LinkableMessageText(
                             annotated = annotated,
                             modifier = if (isImageMsg) Modifier.padding(horizontal = 8.dp) else Modifier,
@@ -2921,6 +3634,15 @@ private fun LightMessageBubble(
                             .let { if (isImageMsg) it.padding(end = 8.dp) else it },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (msg.isStarred) {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = "Starred",
+                                tint = Color(0xFFFFD60A),
+                                modifier = Modifier.size(11.dp),
+                            )
+                            Spacer(Modifier.width(3.dp))
+                        }
                         if (msg.isEdited) {
                             Text(
                                 text = "Edited",
@@ -2966,6 +3688,7 @@ private fun LightMessageBubble(
             )
         }
         }
+    }
     }
 }
 
@@ -3030,7 +3753,7 @@ private fun LightStatusTickIcon(status: MessageStatus, mutedTint: Color) {
             Icons.Rounded.DoneAll,
             contentDescription = "Read",
             tint = ChatUiPalette.ReadBlueTick,
-            modifier = Modifier.size(15.dp),
+            modifier = Modifier.size(16.dp),
         )
 
         MessageStatus.FAILED -> Icon(
@@ -3042,29 +3765,51 @@ private fun LightStatusTickIcon(status: MessageStatus, mutedTint: Color) {
     }
 }
 
-private val URL_REGEX = Regex("""https?://\S+""")
+private fun buildLinkifiedText(raw: String, isOutgoing: Boolean = false): AnnotatedString {
+    // Fast-path: 95%+ of chat messages contain no URL -> skip regex completely for 60fps scrolling
+    if (!raw.contains('.') && !raw.contains("://")) return AnnotatedString(raw)
+    return buildAnnotatedString {
+        val matcher = Patterns.WEB_URL.matcher(raw)
+        var lastIndex = 0
+        val linkColor = if (isOutgoing) Color(0xFF9DF3FF) else ChatUiPalette.LinkBlue
+        while (matcher.find()) {
+            val start = matcher.start()
+            var end = matcher.end()
+            if (start < lastIndex) continue
+            // Strip trailing punctuation like ".", ",", ")", "!", "?" from matched URLs
+            while (end > start && raw[end - 1] in charArrayOf('.', ',', '!', '?', ';', ':', ')', ']', '}', '\'', '"')) {
+                end--
+            }
+            if (end <= start) continue
+            val displayUrl = raw.substring(start, end)
+            // Skip false positives like "1.2" or pure version numbers without letters
+            if (!displayUrl.any { it.isLetter() }) continue
 
-private fun buildLinkifiedText(raw: String) = buildAnnotatedString {
-    var lastIndex = 0
-    for (match in URL_REGEX.findAll(raw)) {
-        if (match.range.first > lastIndex) {
-            append(raw.substring(lastIndex, match.range.first))
+            if (start > lastIndex) {
+                append(raw.substring(lastIndex, start))
+            }
+            val launchUrl = if (displayUrl.startsWith("http://", ignoreCase = true) ||
+                displayUrl.startsWith("https://", ignoreCase = true)
+            ) {
+                displayUrl
+            } else {
+                "https://$displayUrl"
+            }
+            pushStringAnnotation(tag = "URL", annotation = launchUrl)
+            withStyle(
+                SpanStyle(
+                    color = linkColor,
+                    textDecoration = TextDecoration.Underline,
+                ),
+            ) {
+                append(displayUrl)
+            }
+            pop()
+            lastIndex = end
         }
-        val url = match.value
-        pushStringAnnotation(tag = "URL", annotation = url)
-        withStyle(
-            SpanStyle(
-                color = ChatUiPalette.LinkBlue,
-                textDecoration = TextDecoration.None,
-            ),
-        ) {
-            append(url)
+        if (lastIndex < raw.length) {
+            append(raw.substring(lastIndex))
         }
-        pop()
-        lastIndex = match.range.last + 1
-    }
-    if (lastIndex < raw.length) {
-        append(raw.substring(lastIndex))
     }
 }
 
@@ -3217,8 +3962,13 @@ private fun PreviewRecordingWaveform(
     }
 }
 
+private val DAY_KEY_FMT = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+private val BUBBLE_TIME_FMT = ThreadLocal.withInitial { SimpleDateFormat("h:mm a", Locale.getDefault()) }
+private val DATE_PILL_SAME_YEAR_FMT = ThreadLocal.withInitial { SimpleDateFormat("EEE, MMM d", Locale.getDefault()) }
+private val DATE_PILL_OTHER_YEAR_FMT = ThreadLocal.withInitial { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
+
 private fun formatBubbleTime(epochMs: Long): String {
-    return SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(epochMs))
+    return BUBBLE_TIME_FMT.get()!!.format(Date(epochMs))
 }
 
 private fun formatDatePill(epochMs: Long): String {
@@ -3233,8 +3983,8 @@ private fun formatDatePill(epochMs: Long): String {
             msgCal.get(Calendar.DAY_OF_YEAR) == yesterday.get(Calendar.DAY_OF_YEAR) -> "Yesterday"
 
         msgCal.get(Calendar.YEAR) == today.get(Calendar.YEAR) ->
-            SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(epochMs))
+            DATE_PILL_SAME_YEAR_FMT.get()!!.format(Date(epochMs))
 
-        else -> SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(epochMs))
+        else -> DATE_PILL_OTHER_YEAR_FMT.get()!!.format(Date(epochMs))
     }
 }

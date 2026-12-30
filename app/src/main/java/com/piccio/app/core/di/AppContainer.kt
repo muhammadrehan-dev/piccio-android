@@ -7,8 +7,13 @@ import android.util.Log
 import com.google.firebase.messaging.FirebaseMessaging
 import com.piccio.app.core.crypto.SignalEngine
 import com.piccio.app.core.crypto.SignalProtocolStoreImpl
+import com.piccio.app.core.games.GameEngine
 import com.piccio.app.core.media.VoicePlayerController
+import com.piccio.app.core.music.InnerTubeMusicService
+import com.piccio.app.core.music.JamEngine
+import com.piccio.app.core.music.MusicRepository
 import com.piccio.app.core.network.ApiClient
+import com.piccio.app.core.network.PiccioApiException
 import com.piccio.app.core.network.WebSocketClient
 import com.piccio.app.core.notifications.CallAudioController
 import com.piccio.app.core.notifications.CallNotificationManager
@@ -37,6 +42,7 @@ data class AuthUiState(
     val deviceId: String? = null,
     val isLoading: Boolean = false,
     val error: String? = null,
+    val totpRequired: Boolean = false,
 )
 
 /**
@@ -79,6 +85,18 @@ class AppContainer(private val appContext: Context) {
     val groupRepo: GroupRepository by lazy { GroupRepository(apiClient, wsClient, db, chatEngine) }
     val callEngine: CallEngine by lazy {
         CallEngine(appContext, apiClient, wsClient, db, vault, audioController, notifications)
+    }
+    val musicService: InnerTubeMusicService by lazy {
+        InnerTubeMusicService()
+    }
+    val musicRepo: MusicRepository by lazy {
+        MusicRepository(appContext, apiClient, musicService)
+    }
+    val jamEngine: JamEngine by lazy {
+        JamEngine(appContext, wsClient, musicService, musicRepo)
+    }
+    val gameEngine: GameEngine by lazy {
+        GameEngine(appContext, apiClient, wsClient, audioController)
     }
 
     private val _authState = MutableStateFlow(AuthUiState())
@@ -239,6 +257,8 @@ class AppContainer(private val appContext: Context) {
         callEngine.startListening()
         socialRepo.startListening()
         groupRepo.startListening()
+        jamEngine.startListening()
+        gameEngine.startListening()
         registerNetworkCallbackOnce()
         if (isAppInForeground) {
             wsClient.connect()
@@ -250,6 +270,7 @@ class AppContainer(private val appContext: Context) {
             }
             runCatching { groupRepo.syncGroups() }
             runCatching { socialRepo.refreshAll() }
+            runCatching { musicRepo.syncAll() }
         }
     }
 
@@ -295,35 +316,49 @@ class AppContainer(private val appContext: Context) {
                     runCatching { chatEngine.markConversationRead(activeId) }
                 }
             } else {
-                // Cleanly close /ws on background/exit (unless an active call needs signaling)
+                // Cleanly close /ws on background/exit (unless an active call or live music jam needs signaling)
                 // so contacts see "offline / last seen" instantly (0s) and new messages fire FCM
-                if (!callEngine.state.value.isActive) {
+                if (!callEngine.state.value.isActive && !jamEngine.state.value.isJamSynced) {
                     wsClient.disconnect()
                 }
             }
         }
     }
 
-    fun login(username: String, password: String) {
+    fun clearTotpPrompt() {
+        _authState.value = _authState.value.copy(totpRequired = false, error = null)
+    }
+
+    fun login(username: String, password: String, totpCode: String? = null) {
         appScope.launch {
             _authState.value = _authState.value.copy(isLoading = true, error = null)
             signalStore.clearMemoryCache()
             chatEngine.clearMemoryState()
             socialRepo.clearMemoryState()
-            runCatching { authRepo.login(username, password) }
+            runCatching { authRepo.login(username, password, totpCode) }
                 .onSuccess { res ->
                     _authState.value = AuthUiState(
                         status = AuthStatus.AUTHENTICATED,
                         user = res.user,
                         deviceId = res.deviceId,
+                        totpRequired = false,
                     )
                     startRealtimeServicesAsync(res.deviceId)
                 }
                 .onFailure { err ->
-                    _authState.value = _authState.value.copy(
-                        isLoading = false,
-                        error = err.message ?: "Login failed",
-                    )
+                    val apiErr = err as? PiccioApiException
+                    if (apiErr?.code == "totp_required") {
+                        _authState.value = _authState.value.copy(
+                            isLoading = false,
+                            totpRequired = true,
+                            error = null,
+                        )
+                    } else {
+                        _authState.value = _authState.value.copy(
+                            isLoading = false,
+                            error = err.message ?: "Login failed",
+                        )
+                    }
                 }
         }
     }
@@ -373,6 +408,9 @@ class AppContainer(private val appContext: Context) {
         if (_authState.value.status == AuthStatus.UNAUTHENTICATED) return
         appScope.launch {
             runCatching { voicePlayer.stop() }
+            runCatching { jamEngine.clearUserState() }
+            runCatching { jamEngine.stopListening() }
+            runCatching { gameEngine.stopListening() }
             socialRepo.stopListening()
             socialRepo.clearMemoryState()
             groupRepo.stopListening()
@@ -394,6 +432,9 @@ class AppContainer(private val appContext: Context) {
     fun logout() {
         appScope.launch {
             runCatching { voicePlayer.stop() }
+            runCatching { jamEngine.clearUserState() }
+            runCatching { jamEngine.stopListening() }
+            runCatching { gameEngine.stopListening() }
             socialRepo.stopListening()
             socialRepo.clearMemoryState()
             groupRepo.stopListening()

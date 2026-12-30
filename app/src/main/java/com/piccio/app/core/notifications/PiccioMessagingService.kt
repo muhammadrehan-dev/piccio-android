@@ -56,8 +56,31 @@ class PiccioMessagingService : FirebaseMessagingService() {
                 "new_message" -> handleNewMessageWakeup(container, data)
                 "friend_request", "friend.request" -> handleFriendWakeup(container, data, accepted = false)
                 "friend_accepted", "friend.accepted" -> handleFriendWakeup(container, data, accepted = true)
+                "chess_invite" -> handleChessInviteWakeup(container, data)
             }
         }
+    }
+
+    private suspend fun handleChessInviteWakeup(
+        container: com.piccio.app.core.di.AppContainer,
+        data: Map<String, String>,
+    ) {
+        val groupId = data["group_id"]?.takeIf { it.isNotBlank() }
+        val fromUserId = data["from_user_id"] ?: data["inviter_user_id"] ?: data["sender_user_id"]
+        val contact = fromUserId?.let { runCatching { container.db.getContact(it) }.getOrNull() }
+        val group = groupId?.let { runCatching { container.db.getGroup(it) }.getOrNull() }
+        val challenger = data["from_display_name"]?.takeIf { it.isNotBlank() }
+            ?: data["from_username"]?.takeIf { it.isNotBlank() }
+            ?: data["inviter_username"]?.takeIf { it.isNotBlank() }
+            ?: contact?.bestName
+            ?: "Someone"
+        val title = group?.name ?: "Piccio Chess"
+        val convId = groupId?.let { "group:$it" } ?: fromUserId?.let { "dm:$it" }
+        container.notifications.showMessageNotification(
+            title = title,
+            body = "$challenger invited you to a 1v1 Chess match",
+            conversationId = convId,
+        )
     }
 
     private suspend fun handleFriendWakeup(
@@ -137,23 +160,16 @@ class PiccioMessagingService : FirebaseMessagingService() {
         container: com.piccio.app.core.di.AppContainer,
         data: Map<String, String>,
     ) {
-        // If we are in the foreground and the server still sent us an FCM wakeup,
-        // our device_id is missing or stale in the server's ws_registry. Force-reconnect
-        // the SINGLE main WebSocket so it re-registers cleanly and flushes all offline messages.
-        if (container.chatEngine.isAppInForeground) {
+        // Only connect/reconnect the main foreground WebSocket (without background=true)
+        // when the app is genuinely in the foreground!
+        if (container.isAppInForeground && container.chatEngine.isAppInForeground) {
             Log.i(TAG, "Foreground FCM new_message wakeup -> forcing main WS reconnect")
             container.wsClient.forceReconnect()
             return
         }
 
-        // If main WebSocket is already active in background, force-reconnect it rather than
-        // opening a second competing socket that would kick our device_id out of ws_registry on close.
-        if (container.wsClient.isConnected) {
-            Log.i(TAG, "Background FCM new_message with active main WS -> reconnecting main WS")
-            container.wsClient.forceReconnect()
-            return
-        }
-
+        // In background: NEVER open or reconnect a foreground /ws (which would show user Online).
+        // Always use a short-lived `&background=true` socket, decrypt/ACK, and close cleanly.
         val senderHint = data["sender_user_id"]
         val groupHint = data["group_id"]?.takeIf { it.isNotBlank() }
 
@@ -181,7 +197,7 @@ class PiccioMessagingService : FirebaseMessagingService() {
             val done = CompletableDeferred<Boolean>()
             val encoded = URLEncoder.encode(token, "UTF-8")
             val req = Request.Builder()
-                .url("${AppConfig.WS_BASE_URL}?token=$encoded")
+                .url("${AppConfig.WS_BASE_URL}?token=$encoded&background=true")
                 .header("Authorization", "Bearer $token")
                 .build()
 

@@ -9,6 +9,7 @@ import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.media.ToneGenerator
 import android.os.Build
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -26,7 +27,12 @@ class CallAudioController(context: Context) {
     private val appContext = context.applicationContext
     private val audioManager =
         appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val powerManager =
+        appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
     private var focusRequest: AudioFocusRequest? = null
+
+    private val proximityLock = Any()
+    private var proximityWakeLock: PowerManager.WakeLock? = null
 
     private val toneLock = Any()
     private var incomingRingPlayer: MediaPlayer? = null
@@ -163,8 +169,43 @@ class CallAudioController(context: Context) {
         audioManager.isSpeakerphoneOn = enabled
     }
 
+    /**
+     * Native proximity screen-off during earpiece voice calls (just like system Phone/WhatsApp):
+     * turns screen OFF & blocks accidental cheek touches when the phone is held near the ear,
+     * and wakes back up when moved away. Always released on speakerphone, video, or call end.
+     */
+    fun updateProximityScreenOff(enabled: Boolean) {
+        synchronized(proximityLock) {
+            if (enabled) {
+                if (proximityWakeLock?.isHeld == true) return
+                runCatching {
+                    if (powerManager.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+                        val wl = powerManager.newWakeLock(
+                            PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK,
+                            "piccio:call_proximity",
+                        )
+                        wl.setReferenceCounted(false)
+                        wl.acquire(4 * 60 * 60 * 1000L) // safety timeout 4h
+                        proximityWakeLock = wl
+                    }
+                }
+            } else {
+                val wl = proximityWakeLock
+                proximityWakeLock = null
+                if (wl != null && wl.isHeld) {
+                    runCatching {
+                        wl.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
+                    }.onFailure {
+                        runCatching { wl.release() }
+                    }
+                }
+            }
+        }
+    }
+
     @Suppress("DEPRECATION")
     fun resetAudio() {
+        updateProximityScreenOff(false)
         stopTones()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching { audioManager.clearCommunicationDevice() }

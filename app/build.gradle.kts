@@ -54,6 +54,10 @@ android {
         disable += "InvalidFragmentVersionForActivityResult"
     }
 
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     packaging {
         resources {
             excludes += setOf(
@@ -67,7 +71,7 @@ android {
 }
 
 dependencies {
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 
     // Jetpack Compose + Material 3 (SDK 37.0 compatible BOM)
     val composeBom = platform("androidx.compose:compose-bom:2026.06.01")
@@ -109,6 +113,18 @@ dependencies {
 
     // Native Emoji Keyboard Picker
     implementation("androidx.emoji2:emoji2-emojipicker:1.5.0")
+
+    // Lightweight QR Code Generator (2FA TOTP) & Scanner (Piccio Web QR Login)
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+
+    // Jetpack Media3 ExoPlayer + OkHttp DataSource + HLS/DASH (SimpMusic-style playback)
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.5.1")
+    implementation("androidx.media3:media3-datasource-okhttp:1.5.1")
+
+    // Official NewPipeExtractor v0.27.2 (latest YouTube signature & n-param deobfuscation)
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.2")
 
     // Firebase Cloud Messaging (Data-Only Background Wake-Ups)
     implementation(platform("com.google.firebase:firebase-bom:35.3.0"))

@@ -28,14 +28,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,6 +68,9 @@ import com.piccio.app.data.model.PublicUser
 import com.piccio.app.ui.calls.CallsHistoryScreen
 import com.piccio.app.ui.chats.ChatsListScreen
 import com.piccio.app.ui.friends.FriendsScreen
+import com.piccio.app.ui.music.FullScreenMusicPlayerDialog
+import com.piccio.app.ui.music.MusicScreen
+import com.piccio.app.ui.music.SimpMusicMiniPlayer
 import com.piccio.app.ui.settings.SettingsScreen
 import com.piccio.app.ui.theme.GlassAmbientBackground
 import com.piccio.app.ui.theme.PiccioColors
@@ -84,11 +87,15 @@ private const val KEY_CALLS_SEEN_AT_MS = "calls_seen_at_ms"
 @Composable
 fun HomeShellScreen(
     container: AppContainer,
+    openMusicTrigger: Int = 0,
     onOpenConversation: (ConversationSummary) -> Unit,
     onMessageUser: (PublicUser) -> Unit,
     onOpenUserSearch: () -> Unit,
     onOpenCreateGroup: () -> Unit,
     onOpenLinkedDevices: () -> Unit,
+    onOpenTwoFactor: () -> Unit,
+    onOpenStarredMessages: () -> Unit,
+    onOpenMusicLibrary: () -> Unit,
     onOpenPrivacySettings: () -> Unit,
     onOpenFriends: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -106,12 +113,21 @@ fun HomeShellScreen(
     val conversations by container.db.observeConversations().collectAsState(initial = emptyList())
     val callLogs by container.db.observeCallLogs().collectAsState(initial = emptyList())
     val incomingRequests by container.socialRepo.incomingRequests.collectAsState()
+    val jamState by container.jamEngine.state.collectAsState()
+    val likedTracks by container.jamEngine.likedTracks.collectAsState()
+    var showFullMusicPlayer by remember { mutableStateOf(false) }
 
-    val unreadDmCount = remember(conversations) {
-        conversations.sumOf { if (!it.isGroup) it.unreadCount else 0 }
+    LaunchedEffect(openMusicTrigger) {
+        if (openMusicTrigger > 0) {
+            selectedTab = 1
+            if (jamState.active && jamState.track != null) {
+                showFullMusicPlayer = true
+            }
+        }
     }
-    val unreadGroupCount = remember(conversations) {
-        conversations.sumOf { if (it.isGroup) it.unreadCount else 0 }
+
+    val totalUnreadChats = remember(conversations) {
+        conversations.sumOf { it.unreadCount }
     }
     val unseenMissedCalls = remember(callLogs, lastCallsViewedAtMs) {
         callLogs.count { it.outcome == CallOutcome.MISSED && it.createdAtMs > lastCallsViewedAtMs }
@@ -133,11 +149,11 @@ fun HomeShellScreen(
         GlassAmbientBackground(modifier = Modifier.fillMaxSize())
 
         // Lazy-mount each tab once on first visit, then keep alive with zero draw/touch cost when hidden
-        var visitedGroups by rememberSaveable { mutableStateOf(false) }
+        var visitedMusic by rememberSaveable { mutableStateOf(false) }
         var visitedCalls by rememberSaveable { mutableStateOf(false) }
         var visitedFriends by rememberSaveable { mutableStateOf(false) }
         var visitedSettings by rememberSaveable { mutableStateOf(false) }
-        if (selectedTab == 1) visitedGroups = true
+        if (selectedTab == 1) visitedMusic = true
         if (selectedTab == 2) visitedCalls = true
         if (selectedTab == 3) visitedFriends = true
         if (selectedTab == 4) visitedSettings = true
@@ -156,18 +172,12 @@ fun HomeShellScreen(
                     onOpenSafetyNumbers = { onOpenSafetyNumbers(null) },
                 )
             }
-            if (visitedGroups) {
+            if (visitedMusic) {
                 TabLayer(visible = selectedTab == 1) {
-                    ChatsListScreen(
+                    MusicScreen(
                         container = container,
-                        conversations = conversations,
-                        groupsOnly = true,
-                        onOpenConversation = onOpenConversation,
-                        onOpenUserSearch = onOpenUserSearch,
-                        onOpenCreateGroup = onOpenCreateGroup,
-                        onOpenFriends = { selectedTab = 3 },
-                        onOpenLinkedDevices = onOpenLinkedDevices,
-                        onOpenSafetyNumbers = { onOpenSafetyNumbers(null) },
+                        onOpenFullPlayer = { showFullMusicPlayer = true },
+                        onShowMessage = onShowMessage,
                     )
                 }
             }
@@ -195,6 +205,9 @@ fun HomeShellScreen(
                     SettingsScreen(
                         container = container,
                         onOpenLinkedDevices = onOpenLinkedDevices,
+                        onOpenTwoFactor = onOpenTwoFactor,
+                        onOpenStarredMessages = onOpenStarredMessages,
+                        onOpenMusicLibrary = onOpenMusicLibrary,
                         onOpenPrivacySettings = onOpenPrivacySettings,
                         onOpenFriends = onOpenFriends,
                         onOpenAbout = onOpenAbout,
@@ -204,15 +217,37 @@ fun HomeShellScreen(
             }
         }
 
-        // Slim minimal 5-tab iOS Liquid Glass capsule (tuned cleanly for 360dp J7 through large screens)
-        Box(
+        // Floating SimpMusic Mini-Player + Slim 5-tab iOS Liquid Glass capsule
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp)
                 .fillMaxWidth(),
-            contentAlignment = Alignment.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (jamState.active && jamState.track != null) {
+                val curTrack = jamState.track!!
+                val isLiked = likedTracks.any { it.trackId == curTrack.trackId }
+                SimpMusicMiniPlayer(
+                    jamState = jamState,
+                    isLiked = isLiked,
+                    onExpand = { showFullMusicPlayer = true },
+                    onToggleLike = { container.jamEngine.toggleLike(curTrack) },
+                    onTogglePlayPause = { container.jamEngine.togglePlayPause() },
+                    onNext = { container.jamEngine.skipNext() },
+                    onClose = {
+                        if (jamState.isJamSynced) {
+                            container.jamEngine.sendControl(jamState.peerUserId, jamState.groupId, "stop")
+                        } else {
+                            container.jamEngine.stopLocalPlayback()
+                        }
+                    },
+                    modifier = Modifier.widthIn(max = 400.dp),
+                )
+            }
+
             val dockShape = remember { RoundedCornerShape(28.dp) }
             val activePillShape = remember { RoundedCornerShape(24.dp) }
 
@@ -259,17 +294,18 @@ fun HomeShellScreen(
                         label = "Chats",
                         icon = if (selectedTab == 0) Icons.Rounded.ChatBubble else Icons.Outlined.ChatBubbleOutline,
                         selected = selectedTab == 0,
-                        badgeCount = unreadDmCount,
+                        badgeCount = totalUnreadChats,
                         onClick = { selectedTab = 0 },
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
                     )
                     GlassDockItem(
-                        label = "Groups",
-                        icon = if (selectedTab == 1) Icons.Rounded.Groups else Icons.Outlined.Groups,
+                        label = "Haze",
+                        icon = if (selectedTab == 1) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic,
                         selected = selectedTab == 1,
-                        badgeCount = unreadGroupCount,
+                        badgeCount = 0,
+                        showActiveDot = jamState.active && jamState.isPlaying,
                         onClick = { selectedTab = 1 },
                         modifier = Modifier
                             .weight(1f)
@@ -296,8 +332,8 @@ fun HomeShellScreen(
                             .fillMaxHeight(),
                     )
                     GlassDockItem(
-                        label = "Settings",
-                        icon = if (selectedTab == 4) Icons.Rounded.Settings else Icons.Outlined.Settings,
+                        label = "Profile",
+                        icon = if (selectedTab == 4) Icons.Rounded.Person else Icons.Outlined.Person,
                         selected = selectedTab == 4,
                         badgeCount = 0,
                         onClick = { selectedTab = 4 },
@@ -308,6 +344,15 @@ fun HomeShellScreen(
                 }
             }
         }
+    }
+
+    if (showFullMusicPlayer && jamState.active && jamState.track != null) {
+        FullScreenMusicPlayerDialog(
+            container = container,
+            conversations = conversations,
+            onShowMessage = onShowMessage,
+            onDismiss = { showFullMusicPlayer = false },
+        )
     }
 }
 
@@ -340,6 +385,7 @@ private fun GlassDockItem(
     icon: ImageVector,
     selected: Boolean,
     badgeCount: Int,
+    showActiveDot: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -389,6 +435,14 @@ private fun GlassDockItem(
                         lineHeight = 10.sp,
                     )
                 }
+            } else if (showActiveDot) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 5.dp, y = (-2).dp)
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(PiccioColors.IosBlue),
+                )
             }
         }
         Spacer(Modifier.height(2.dp))

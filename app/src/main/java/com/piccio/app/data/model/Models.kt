@@ -77,10 +77,40 @@ data class GroupMember(
     @SerialName("avatar_url") val avatarUrl: String? = null,
     val role: String = "member",
     @SerialName("joined_at") val joinedAt: String = "",
+    @SerialName("poker_chips") val pokerChips: Long = 20_000L,
 ) {
     val isAdmin: Boolean get() = role.equals("admin", ignoreCase = true)
     val bestName: String get() = displayName.ifBlank { username }
 }
+
+@Serializable
+data class TotpStatusResponse(
+    @SerialName("totp_enabled") val totpEnabled: Boolean = false,
+)
+
+@Serializable
+data class TotpSetupResponse(
+    val secret: String = "",
+    @SerialName("otpauth_uri") val otpauthUri: String = "",
+)
+
+@Immutable
+@Serializable
+data class ReplyReference(
+    @SerialName("message_id") val messageId: String,
+    @SerialName("sender_user_id") val senderUserId: String,
+    val preview: String,
+)
+
+@Immutable
+data class PinnedMessageInfo(
+    val conversationId: String,
+    val messageId: String,
+    val preview: String,
+    val pinnedByUserId: String? = null,
+    val pinnedAtMs: Long = 0L,
+    val expiresAtIso: String? = null,
+)
 
 @Immutable
 @Serializable
@@ -175,6 +205,10 @@ data class ChatMessage(
     val editedAtMs: Long? = null,
     val isDeleted: Boolean = false,
     val reactions: Map<String, List<String>> = emptyMap(),
+    val replyTo: ReplyReference? = null,
+    val isForwarded: Boolean = false,
+    val isPinned: Boolean = false,
+    val isStarred: Boolean = false,
 ) {
     val previewText: String
         get() = when {
@@ -319,6 +353,8 @@ data class ActiveCallState(
     val isSpeakerOn: Boolean = false,
     val isVideoEnabled: Boolean = false,
     val isFrontCamera: Boolean = true,
+    val isScreenSharing: Boolean = false,
+    val isPeerScreenSharing: Boolean = false,
     val e2eeEnabled: Boolean = true,
     val startedAtMs: Long? = null,
     val pendingOfferSdp: String? = null,

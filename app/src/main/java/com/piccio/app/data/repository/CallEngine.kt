@@ -22,8 +22,11 @@ import com.piccio.app.data.model.IceServerConfig
 import com.piccio.app.data.model.MessageKind
 import com.piccio.app.data.model.MessageStatus
 import com.piccio.app.data.model.PiccioJson
+import io.livekit.android.AudioOptions
 import io.livekit.android.LiveKit
+import io.livekit.android.LiveKitOverrides
 import io.livekit.android.RoomOptions
+import io.livekit.android.audio.NoAudioHandler
 import io.livekit.android.e2ee.BaseKeyProvider
 import io.livekit.android.e2ee.E2EEOptions
 import io.livekit.android.events.RoomEvent
@@ -316,6 +319,7 @@ class CallEngine(
     ) {
         val isVideo = callType == CallType.VIDEO
         audioController.configureForCall(speakerOn = isVideo)
+        syncProximitySensor()
 
         val factory = ensurePeerConnectionFactory()
         val iceServers = fetchIceServers()
@@ -477,15 +481,28 @@ class CallEngine(
         pc.addTrack(vTrack, listOf("piccio_stream_$callId"))
     }
 
+    private fun syncProximitySensor(s: ActiveCallState = _state.value) {
+        val useProximity = s.isActive &&
+            (s.phase == CallPhase.OUTGOING_RINGING ||
+                s.phase == CallPhase.CONNECTING ||
+                s.phase == CallPhase.CONNECTED) &&
+            s.callType == CallType.AUDIO &&
+            !s.isVideoEnabled &&
+            !s.isSpeakerOn
+        audioController.updateProximityScreenOff(useProximity)
+    }
+
     private fun markConnected() {
         val cur = _state.value
         if (!cur.isActive) return
         audioController.stopTones()
-        _state.value = cur.copy(
+        val updated = cur.copy(
             phase = CallPhase.CONNECTED,
             startedAtMs = cur.startedAtMs ?: System.currentTimeMillis(),
             statusMessage = "Connected (DTLS-SRTP)",
         )
+        _state.value = updated
+        syncProximitySensor(updated)
     }
 
     private fun flushLocalIce() {
@@ -519,6 +536,7 @@ class CallEngine(
             val isVideo = callType == CallType.VIDEO
             _keepScreenOn.value = isVideo
             audioController.configureForCall(speakerOn = isVideo)
+        syncProximitySensor()
 
             _state.value = ActiveCallState(
                 callId = callId,
@@ -547,6 +565,11 @@ class CallEngine(
                         dynacast = true,
                         e2eeOptions = E2EEOptions(keyProvider = keyProvider),
                     ),
+                    overrides = LiveKitOverrides(
+                        audioOptions = AudioOptions(
+                            audioHandler = NoAudioHandler(),
+                        ),
+                    ),
                 )
                 liveKitRoom = room
 
@@ -561,9 +584,17 @@ class CallEngine(
                 }
 
                 val targetUrl = normalizeLiveKitUrl(tokenInfo.livekitUrl)
+                audioController.configureForCall(speakerOn = isVideo)
                 room.connect(targetUrl, tokenInfo.token)
                 room.localParticipant.setMicrophoneEnabled(true)
                 room.localParticipant.setCameraEnabled(isVideo)
+                audioController.setSpeakerphone(_state.value.isSpeakerOn)
+                scope.launch {
+                    delay(350L)
+                    if (_state.value.isActive) {
+                        audioController.setSpeakerphone(_state.value.isSpeakerOn)
+                    }
+                }
 
                 if (sendInvite) {
                     ws.sendJson(
@@ -578,11 +609,13 @@ class CallEngine(
                     )
                 }
 
-                _state.value = _state.value.copy(
+                val connected = _state.value.copy(
                     phase = CallPhase.CONNECTED,
                     startedAtMs = System.currentTimeMillis(),
                     statusMessage = "Group E2EE (SFrame) active",
                 )
+                _state.value = connected
+                syncProximitySensor(connected)
                 _liveKitUpdates.tryEmit(Unit)
             } catch (e: Exception) {
                 cleanupCall("Group call failed: ${e.message}")
@@ -876,6 +909,7 @@ class CallEngine(
         if (cur.mode == CallMode.GROUP) {
             scope.launch {
                 _keepScreenOn.value = true
+                audioController.updateProximityScreenOff(false)
                 audioController.setSpeakerphone(true)
                 runCatching { liveKitRoom?.localParticipant?.setCameraEnabled(true) }
                 _state.value = cur.copy(
@@ -911,6 +945,7 @@ class CallEngine(
         }
         scope.launch {
             _keepScreenOn.value = true
+            audioController.updateProximityScreenOff(false)
             audioController.setSpeakerphone(true)
             _state.value = cur.copy(
                 incomingVideoRequest = false,
@@ -974,7 +1009,9 @@ class CallEngine(
     fun toggleSpeaker() {
         val next = !_state.value.isSpeakerOn
         audioController.setSpeakerphone(next)
-        _state.value = _state.value.copy(isSpeakerOn = next)
+        val updated = _state.value.copy(isSpeakerOn = next)
+        _state.value = updated
+        syncProximitySensor(updated)
     }
 
     fun toggleVideo() {
@@ -985,7 +1022,9 @@ class CallEngine(
             _localVideoTrack.value?.setEnabled(next)
         }
         _keepScreenOn.value = next
-        _state.value = _state.value.copy(isVideoEnabled = next)
+        val updated = _state.value.copy(isVideoEnabled = next)
+        _state.value = updated
+        syncProximitySensor(updated)
     }
 
     fun switchCamera() {
@@ -1007,6 +1046,17 @@ class CallEngine(
     private suspend fun handleWsCallFrame(type: String, frame: JsonObject) {
         val callId = frame["call_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
         when (type) {
+            "call.screenshare" -> {
+                val cur = _state.value
+                if (cur.isActive && (callId == null || cur.callId == callId)) {
+                    val active = frame["active"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content?.toBooleanStrictOrNull() == true
+                    _state.value = cur.copy(
+                        isPeerScreenSharing = active,
+                        statusMessage = if (active) "Screen sharing active" else cur.statusMessage,
+                    )
+                }
+            }
+
             "call.invite" -> {
                 val fromUserId = frame["from_user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
                     ?: frame["caller_user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
@@ -1026,6 +1076,7 @@ class CallEngine(
                 ) {
                     if (callType == CallType.VIDEO) {
                         _keepScreenOn.value = true
+                        audioController.updateProximityScreenOff(false)
                         audioController.setSpeakerphone(true)
                         _state.value = cur.copy(
                             callType = CallType.VIDEO,
@@ -1307,6 +1358,7 @@ class CallEngine(
             _state.value = ActiveCallState(phase = CallPhase.IDLE, statusMessage = error)
         }
 
+        audioController.updateProximityScreenOff(false)
         audioController.stopTones()
         notificationManager.dismissIncomingCallNotification()
         CallForegroundService.stop(context)

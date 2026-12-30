@@ -118,7 +118,8 @@ fun ContactInfoScreen(
     val scope = rememberCoroutineScope()
     val convId = remember(peerUserId) { ChatMessage.dmConversationId(peerUserId) }
 
-    val messages by container.db.observeMessages(convId).collectAsState(initial = emptyList())
+    val messagesFlow = remember(convId) { container.db.observeMessages(convId, limit = 0) }
+    val messages by messagesFlow.collectAsState(initial = emptyList())
     val presenceMap by container.chatEngine.presenceMap.collectAsState()
     val blockedIds by container.socialRepo.blockedIds.collectAsState()
     val friendIds by container.socialRepo.friendIds.collectAsState()

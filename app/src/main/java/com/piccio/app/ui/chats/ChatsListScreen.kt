@@ -96,7 +96,7 @@ fun ChatsListScreen(
     onOpenLinkedDevices: () -> Unit = {},
     onOpenSafetyNumbers: () -> Unit = {},
 ) {
-    // 0 = All, 1 = Unread
+    // 0 = All, 1 = Unread, 2 = Groups
     var filterIndex by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -108,16 +108,20 @@ fun ChatsListScreen(
 
     val scopedConversations = remember(conversations, groupsOnly) {
         if (groupsOnly) conversations.filter { it.isGroup }
-        else conversations.filter { !it.isGroup }
+        else conversations
     }
 
     val unreadChatsCount = remember(scopedConversations) {
         scopedConversations.count { it.unreadCount > 0 }
     }
+    val groupsCount = remember(scopedConversations) {
+        scopedConversations.count { it.isGroup }
+    }
 
     val filtered = remember(scopedConversations, filterIndex, searchQuery) {
         val byTab = when (filterIndex) {
             1 -> scopedConversations.filter { it.unreadCount > 0 }
+            2 -> scopedConversations.filter { it.isGroup }
             else -> scopedConversations
         }
         val q = searchQuery.trim()
@@ -297,7 +301,7 @@ fun ChatsListScreen(
                     Text(
                         text = when {
                             groupsOnly && filterIndex == 1 -> "Search unread groups"
-                            groupsOnly -> "Search groups"
+                            groupsOnly || filterIndex == 2 -> "Search groups"
                             filterIndex == 1 -> "Search unread chats"
                             else -> "Search chats"
                         },
@@ -347,6 +351,13 @@ fun ChatsListScreen(
                 selected = filterIndex == 1,
                 onClick = { filterIndex = 1 },
             )
+            if (!groupsOnly) {
+                GlassFilterPill(
+                    label = if (groupsCount > 0) "Groups $groupsCount" else "Groups",
+                    selected = filterIndex == 2,
+                    onClick = { filterIndex = 2 },
+                )
+            }
             Box(
                 modifier = Modifier
                     .height(32.dp)

@@ -1,11 +1,13 @@
 package com.piccio.app
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -33,12 +35,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -47,13 +52,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +75,7 @@ import androidx.lifecycle.lifecycleScope
 import com.piccio.app.core.di.AppContainer
 import com.piccio.app.core.di.AuthStatus
 import com.piccio.app.core.notifications.CallNotificationManager
+import com.piccio.app.data.model.CallPhase
 import com.piccio.app.data.model.CallType
 import com.piccio.app.data.model.ChatMessage
 import com.piccio.app.ui.auth.AuthScreen
@@ -78,8 +89,11 @@ import com.piccio.app.ui.groups.GroupInfoScreen
 import com.piccio.app.ui.home.HomeShellScreen
 import com.piccio.app.ui.settings.AboutScreen
 import com.piccio.app.ui.settings.LinkedDevicesScreen
+import com.piccio.app.ui.settings.MusicLibraryScreen
 import com.piccio.app.ui.settings.PrivacySettingsScreen
 import com.piccio.app.ui.settings.SafetyNumberScreen
+import com.piccio.app.ui.settings.StarredMessagesScreen
+import com.piccio.app.ui.settings.TwoFactorSettingsScreen
 import com.piccio.app.ui.theme.PiccioColors
 import com.piccio.app.ui.theme.PiccioTheme
 import kotlinx.coroutines.launch
@@ -89,6 +103,9 @@ private sealed interface ScreenRoute {
     data object UserSearch : ScreenRoute
     data object CreateGroup : ScreenRoute
     data object LinkedDevices : ScreenRoute
+    data object TwoFactorSettings : ScreenRoute
+    data object StarredMessages : ScreenRoute
+    data object MusicLibrary : ScreenRoute
     data object PrivacySettings : ScreenRoute
     data object Friends : ScreenRoute
     data object About : ScreenRoute
@@ -110,6 +127,7 @@ class MainActivity : ComponentActivity() {
     private var pendingCallAction: (() -> Unit)? = null
     private val pendingOpenChat = kotlinx.coroutines.flow.MutableStateFlow<ScreenRoute.Chat?>(null)
     private val pendingOpenFriends = kotlinx.coroutines.flow.MutableStateFlow(false)
+    private val pendingOpenMusic = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     private val callPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -170,8 +188,10 @@ class MainActivity : ComponentActivity() {
                     container = container,
                     pendingOpenChat = pendingOpenChat,
                     pendingOpenFriends = pendingOpenFriends,
+                    pendingOpenMusic = pendingOpenMusic,
                     onConsumePendingChat = { pendingOpenChat.value = null },
                     onConsumePendingFriends = { pendingOpenFriends.value = false },
+                    onConsumePendingMusic = { pendingOpenMusic.value = false },
                     onEnsureCallPermissions = { callType, action ->
                         requestCallPermissionsAndRun(callType, action)
                     },
@@ -187,6 +207,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleNotificationChatIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(com.piccio.app.core.music.MusicPlaybackService.EXTRA_OPEN_MUSIC, false) == true) {
+            pendingOpenMusic.value = true
+            return
+        }
         if (intent?.getBooleanExtra(CallNotificationManager.EXTRA_OPEN_FRIENDS, false) == true) {
             pendingOpenFriends.value = true
             return
@@ -259,17 +283,30 @@ private fun PiccioRoot(
     container: AppContainer,
     pendingOpenChat: kotlinx.coroutines.flow.StateFlow<ScreenRoute.Chat?>,
     pendingOpenFriends: kotlinx.coroutines.flow.StateFlow<Boolean>,
+    pendingOpenMusic: kotlinx.coroutines.flow.StateFlow<Boolean>,
     onConsumePendingChat: () -> Unit,
     onConsumePendingFriends: () -> Unit,
+    onConsumePendingMusic: () -> Unit,
     onEnsureCallPermissions: (CallType, () -> Unit) -> Unit,
 ) {
     val authState by container.authState.collectAsState()
     val pendingChat by pendingOpenChat.collectAsState()
     val openFriendsFlag by pendingOpenFriends.collectAsState()
+    val openMusicFlag by pendingOpenMusic.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val backStack = remember { mutableStateListOf<ScreenRoute>(ScreenRoute.Home) }
     val isAuthenticated = authState.status == AuthStatus.AUTHENTICATED
+    val homeOpenMusicTrigger = remember { kotlinx.coroutines.flow.MutableStateFlow(0) }
+
+    LaunchedEffect(isAuthenticated, openMusicFlag) {
+        if (isAuthenticated && openMusicFlag) {
+            backStack.clear()
+            backStack.add(ScreenRoute.Home)
+            homeOpenMusicTrigger.value = homeOpenMusicTrigger.value + 1
+            onConsumePendingMusic()
+        }
+    }
 
     LaunchedEffect(isAuthenticated, pendingChat) {
         val target = pendingChat
@@ -302,17 +339,49 @@ private fun PiccioRoot(
         com.piccio.app.core.media.VoicePlaybackState()
     }
 
-    LaunchedEffect(callState.isActive) {
-        if (callState.isActive && isAuthenticated) {
-            container.voicePlayer.stop()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val rootView = LocalView.current
+    var callMinimized by remember { mutableStateOf(false) }
+
+    LaunchedEffect(callState.isActive, callState.phase) {
+        if (!callState.isActive || callState.phase == CallPhase.INCOMING_RINGING) {
+            callMinimized = false
+        }
+        if (callState.isActive && !callMinimized) {
+            // Immediately drop chat input focus & soft keyboard so incoming/active call controls are never covered
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+            runCatching {
+                val imm = rootView.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.hideSoftInputFromWindow(rootView.windowToken, 0)
+            }
+            if (isAuthenticated) {
+                container.voicePlayer.stop()
+                if (callState.phase == CallPhase.INCOMING_RINGING || callState.phase == CallPhase.OUTGOING_RINGING) {
+                    container.jamEngine.pauseForCall()
+                }
+            }
+        }
+    }
+
+    fun showToast(msg: String) {
+        val clean = msg.trim()
+            .replace(Regex("^(validation error|bad request|error):\\s*", RegexOption.IGNORE_CASE), "")
+            .trim()
+        if (clean.isEmpty()) return
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(clean)
         }
     }
 
     LaunchedEffect(isAuthenticated) {
         if (!isAuthenticated) return@LaunchedEffect
-        launch { container.callEngine.errors.collect { snackbarHostState.showSnackbar(it) } }
-        launch { container.chatEngine.errors.collect { snackbarHostState.showSnackbar(it) } }
-        launch { container.socialRepo.events.collect { snackbarHostState.showSnackbar(it) } }
+        launch { container.callEngine.errors.collect { showToast(it) } }
+        launch { container.chatEngine.errors.collect { showToast(it) } }
+        launch { container.socialRepo.events.collect { showToast(it) } }
+        launch { container.gameEngine.events.collect { showToast(it) } }
     }
 
     LaunchedEffect(authState.status) {
@@ -330,11 +399,7 @@ private fun PiccioRoot(
         if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
     }
 
-    fun showToast(msg: String) {
-        scope.launch { snackbarHostState.showSnackbar(msg) }
-    }
-
-    BackHandler(enabled = authState.status == AuthStatus.AUTHENTICATED && backStack.size > 1 && !callState.isActive) {
+    BackHandler(enabled = authState.status == AuthStatus.AUTHENTICATED && backStack.size > 1 && (!callState.isActive || callMinimized)) {
         pop()
     }
 
@@ -344,7 +409,32 @@ private fun PiccioRoot(
         Scaffold(
             containerColor = if (isChatTop) androidx.compose.ui.graphics.Color(0xFF161717) else PiccioColors.DarkBg,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.padding(
+                        bottom = if (isChatTop) 14.dp else 84.dp,
+                        start = 18.dp,
+                        end = 18.dp,
+                    ),
+                ) { data ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xF21C1F26))
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
+                        Text(
+                            text = data.visuals.message,
+                            color = Color(0xFFF3F4F6),
+                            fontSize = 13.5.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = FontWeight.Normal,
+                        )
+                    }
+                }
+            },
         ) { _ ->
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -365,13 +455,15 @@ private fun PiccioRoot(
 
                     AuthStatus.UNAUTHENTICATED -> AuthScreen(
                         authState = authState,
-                        onLogin = { u, p -> container.login(u, p) },
+                        onLogin = { u, p, totp -> container.login(u, p, totp) },
+                        onCancelTotp = { container.clearTotpPrompt() },
                         onRegister = { u, d, p -> container.register(u, d, p) },
                     )
 
                     AuthStatus.AUTHENTICATED -> when (val top = backStack.lastOrNull() ?: ScreenRoute.Home) {
                         is ScreenRoute.Home -> HomeShellScreen(
                             container = container,
+                            openMusicTrigger = homeOpenMusicTrigger.collectAsState().value,
                             onOpenConversation = { conv ->
                                 push(
                                     ScreenRoute.Chat(
@@ -400,6 +492,9 @@ private fun PiccioRoot(
                             onOpenUserSearch = { push(ScreenRoute.UserSearch) },
                             onOpenCreateGroup = { push(ScreenRoute.CreateGroup) },
                             onOpenLinkedDevices = { push(ScreenRoute.LinkedDevices) },
+                            onOpenTwoFactor = { push(ScreenRoute.TwoFactorSettings) },
+                            onOpenStarredMessages = { push(ScreenRoute.StarredMessages) },
+                            onOpenMusicLibrary = { push(ScreenRoute.MusicLibrary) },
                             onOpenPrivacySettings = { push(ScreenRoute.PrivacySettings) },
                             onOpenFriends = { push(ScreenRoute.Friends) },
                             onOpenAbout = { push(ScreenRoute.About) },
@@ -462,6 +557,35 @@ private fun PiccioRoot(
                         )
 
                         is ScreenRoute.LinkedDevices -> LinkedDevicesScreen(
+                            container = container,
+                            onBack = ::pop,
+                            onShowMessage = ::showToast,
+                        )
+
+                        is ScreenRoute.TwoFactorSettings -> TwoFactorSettingsScreen(
+                            container = container,
+                            onBack = ::pop,
+                            onShowMessage = ::showToast,
+                        )
+
+                        is ScreenRoute.StarredMessages -> StarredMessagesScreen(
+                            container = container,
+                            onBack = ::pop,
+                            onOpenChat = { convId, isGrp, peerId, gId, convTitle ->
+                                pop()
+                                push(
+                                    ScreenRoute.Chat(
+                                        conversationId = convId,
+                                        isGroup = isGrp,
+                                        peerUserId = peerId,
+                                        groupId = gId,
+                                        title = convTitle,
+                                    ),
+                                )
+                            },
+                        )
+
+                        is ScreenRoute.MusicLibrary -> MusicLibraryScreen(
                             container = container,
                             onBack = ::pop,
                             onShowMessage = ::showToast,
@@ -572,8 +696,62 @@ private fun PiccioRoot(
             )
         }
 
+        // Floating iOS Green "Return to Call" top bar when user minimized call to chat
+        if (authState.status == AuthStatus.AUTHENTICATED && callState.isActive && callMinimized) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xF0229A45))
+                    .clickable { callMinimized = false }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PhoneInTalk,
+                    contentDescription = "Active Call",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(9.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = callState.displayTitle,
+                        color = Color.White,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (callState.isOnHold) "On hold • Tap to return to call" else "Tap to return to call",
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 11.5.sp,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFEB4D3D))
+                        .clickable { container.callEngine.endCall() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CallEnd,
+                        contentDescription = "End Call",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+
         // Full-screen ActiveCallScreen overlay preserving underlying chat stack
-        if (authState.status == AuthStatus.AUTHENTICATED && callState.isActive) {
+        if (authState.status == AuthStatus.AUTHENTICATED && callState.isActive && !callMinimized) {
             ActiveCallScreen(
                 container = container,
                 onAcceptCall = { callType ->
@@ -615,6 +793,29 @@ private fun PiccioRoot(
                         )
                     }
                 },
+                onMinimizeToChat = { peerId, grpId, callTitle ->
+                    callMinimized = true
+                    val convId = when {
+                        !grpId.isNullOrBlank() -> ChatMessage.groupConversationId(grpId)
+                        !peerId.isNullOrBlank() -> ChatMessage.dmConversationId(peerId)
+                        else -> null
+                    }
+                    if (convId != null && (backStack.lastOrNull() as? ScreenRoute.Chat)?.conversationId != convId) {
+                        val isGrp = !grpId.isNullOrBlank()
+                        backStack.clear()
+                        backStack.add(ScreenRoute.Home)
+                        backStack.add(
+                            ScreenRoute.Chat(
+                                conversationId = convId,
+                                isGroup = isGrp,
+                                peerUserId = peerId,
+                                groupId = grpId,
+                                title = callTitle,
+                            ),
+                        )
+                    }
+                },
+                onShowMessage = ::showToast,
             )
         }
     }

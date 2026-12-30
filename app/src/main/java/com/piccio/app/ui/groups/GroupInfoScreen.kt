@@ -73,9 +73,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.piccio.app.core.di.AppContainer
+import com.piccio.app.core.network.PiccioApiException
 import com.piccio.app.data.model.CallType
+import com.piccio.app.data.model.ChatMessage
 import com.piccio.app.data.model.GroupDetail
 import com.piccio.app.data.model.GroupMember
+import com.piccio.app.data.repository.ChatRestriction
 import com.piccio.app.ui.chats.FullScreenPhotoViewer
 import com.piccio.app.ui.chats.UserSearchScreen
 import com.piccio.app.ui.theme.GlassAmbientBackground
@@ -131,6 +134,17 @@ fun GroupInfoScreen(
             error = null
             runCatching { container.groupRepo.fetchGroupDetail(groupId) }
                 .onSuccess { d ->
+                    val myId = container.vault.currentUser?.id
+                    if (!myId.isNullOrBlank() && d.members.none { it.userId == myId }) {
+                        container.chatEngine.setRestriction(
+                            ChatMessage.groupConversationId(groupId),
+                            ChatRestriction.NOT_GROUP_MEMBER,
+                        )
+                        error = "You are no longer a member of this group"
+                        detail = null
+                        loading = false
+                        return@onSuccess
+                    }
                     detail = d
                     loading = false
                     contactAvatars = d.members.associate { m ->
@@ -138,8 +152,20 @@ fun GroupInfoScreen(
                             ?: runCatching { container.db.getContact(m.userId)?.avatarUrl }.getOrNull())
                     }
                 }
-                .onFailure {
-                    error = it.message
+                .onFailure { err ->
+                    val apiErr = err as? PiccioApiException
+                    if (apiErr?.statusCode == 403 ||
+                        apiErr?.code == "forbidden" ||
+                        apiErr?.code == "not_group_member"
+                    ) {
+                        container.chatEngine.setRestriction(
+                            ChatMessage.groupConversationId(groupId),
+                            ChatRestriction.NOT_GROUP_MEMBER,
+                        )
+                        error = "You are no longer a member of this group"
+                    } else {
+                        error = err.message
+                    }
                     loading = false
                 }
         }

@@ -83,7 +83,8 @@ import com.piccio.app.ui.theme.glassSurface
 @Composable
 fun AuthScreen(
     authState: AuthUiState,
-    onLogin: (username: String, password: String) -> Unit,
+    onLogin: (username: String, password: String, totpCode: String?) -> Unit,
+    onCancelTotp: () -> Unit,
     onRegister: (username: String, displayName: String, password: String) -> Unit,
 ) {
     // Show Welcome screen first; skip straight to Credentials if forced logout error is present
@@ -123,6 +124,7 @@ fun AuthScreen(
                     authState = authState,
                     onBack = { showCredentials = false },
                     onLogin = onLogin,
+                    onCancelTotp = onCancelTotp,
                     onRegister = onRegister,
                 )
             }
@@ -251,13 +253,15 @@ private fun WelcomeStep(
 private fun CredentialsStep(
     authState: AuthUiState,
     onBack: () -> Unit,
-    onLogin: (username: String, password: String) -> Unit,
+    onLogin: (username: String, password: String, totpCode: String?) -> Unit,
+    onCancelTotp: () -> Unit,
     onRegister: (username: String, displayName: String, password: String) -> Unit,
 ) {
     var isRegister by rememberSaveable { mutableStateOf(false) }
     var username by rememberSaveable { mutableStateOf("") }
     var displayName by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
+    var totpCode by rememberSaveable { mutableStateOf("") }
     var obscure by remember { mutableStateOf(true) }
     var localError by remember { mutableStateOf<String?>(null) }
 
@@ -278,8 +282,26 @@ private fun CredentialsStep(
         if (isRegister) {
             onRegister(username, displayName, password)
         } else {
-            onLogin(username, password)
+            onLogin(username, password, null)
         }
+    }
+
+    if (authState.totpRequired) {
+        TwoFactorChallengeDialog(
+            code = totpCode,
+            isLoading = authState.isLoading,
+            error = authState.error,
+            onCodeChange = { totpCode = it },
+            onVerify = { submitted ->
+                if (submitted.length == 6 && !authState.isLoading) {
+                    onLogin(username, password, submitted)
+                }
+            },
+            onCancel = {
+                totpCode = ""
+                onCancelTotp()
+            },
+        )
     }
 
     Column(
