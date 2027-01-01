@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -316,7 +319,8 @@ fun MusicScreen(
     }
 
     val hasMiniPlayer = jamState.active && jamState.track != null
-    val bottomPadding = if (hasMiniPlayer) 184.dp else 118.dp
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomPadding = navBottom + if (hasMiniPlayer) 186.dp else 112.dp
 
     Column(
         modifier = Modifier

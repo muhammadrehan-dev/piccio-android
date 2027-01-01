@@ -455,7 +455,7 @@ private fun PiccioRoot(
 
                     AuthStatus.UNAUTHENTICATED -> AuthScreen(
                         authState = authState,
-                        onLogin = { u, p, totp -> container.login(u, p, totp) },
+                        onLogin = { u, p, totp, recovery -> container.login(u, p, totp, recovery) },
                         onCancelTotp = { container.clearTotpPrompt() },
                         onRegister = { u, d, p -> container.register(u, d, p) },
                     )

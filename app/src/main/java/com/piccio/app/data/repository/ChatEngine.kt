@@ -109,6 +109,23 @@ class ChatEngine(
     private val _chatRestrictions = MutableStateFlow<Map<String, ChatRestriction>>(emptyMap())
     val chatRestrictions: StateFlow<Map<String, ChatRestriction>> = _chatRestrictions.asStateFlow()
 
+    val identityChangedUserIds: StateFlow<Set<String>>
+        get() = signal.changedIdentityUserIds ?: MutableStateFlow(emptySet())
+
+    fun trustNewIdentityKey(userId: String) {
+        signal.trustPendingIdentityForUser(userId)
+        scope.launch {
+            runCatching { ensureSessionsForUser(userId, forceFetch = true) }
+        }
+    }
+
+    fun dismissIdentityChangeAlert(userId: String) {
+        signal.dismissIdentityChangeForUser(userId)
+    }
+
+    @Volatile
+    var onGroupSFrameKeyRotated: ((groupId: String, newKeyB64: String) -> Unit)? = null
+
     fun clearRestriction(conversationId: String) {
         if (_chatRestrictions.value.containsKey(conversationId)) {
             _chatRestrictions.value = _chatRestrictions.value - conversationId
@@ -455,6 +472,10 @@ class ChatEngine(
             // Rule 3: Persist exact encrypted ciphertext frames BEFORE sending so retries NEVER re-encrypt
             db.saveOutboundQueue(clientMsgId, frames)
             trackAndSend(clientMsgId, frames)
+        } catch (untrusted: org.signal.libsignal.protocol.UntrustedIdentityException) {
+            db.updateMessageStatus(clientMsgId, MessageStatus.FAILED)
+            _errors.tryEmit("Safety number changed. Verify contact's identity key before sending.")
+            throw untrusted
         } catch (e: Exception) {
             db.updateMessageStatus(clientMsgId, MessageStatus.FAILED)
             throw e
@@ -788,7 +809,10 @@ class ChatEngine(
     suspend fun rotateAndDistributeGroupKeys(groupId: String) {
         val me = vault.currentUser ?: return
         val localDeviceId = vault.deviceId ?: return
+        // Rotate BOTH every member's Signal Sender Key AND the SFrame group call key
         signal.rotateGroupSenderKey(groupId, me.id, localDeviceId)
+        val newSFrameKey = db.rotateGroupSFrameKey(groupId)
+        onGroupSFrameKeyRotated?.invoke(groupId, newSFrameKey)
         distributeGroupSenderKey(groupId = groupId, forceAll = true)
     }
 
@@ -962,6 +986,9 @@ class ChatEngine(
                 }
             }
             """{"kind":"text","text":"Encrypted message could not be decrypted on this device."}"""
+        } catch (untrusted: org.signal.libsignal.protocol.UntrustedIdentityException) {
+            Log.w("PiccioChat", "UntrustedIdentityException msg=$msgId from=$senderUserId::$senderDeviceId", untrusted)
+            """{"kind":"text","text":"Security number changed. Verify identity key to resume encrypted messaging."}"""
         } catch (err: Exception) {
             Log.e(
                 "PiccioChat",
@@ -980,18 +1007,43 @@ class ChatEngine(
             val targetGroupId = payloadObj["group_id"]?.jsonPrimitive?.content
             val skdm = payloadObj["skdm"]?.jsonPrimitive?.content
             val groupCallKey = payloadObj["group_call_key"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
-            if (!targetGroupId.isNullOrBlank() && !skdm.isNullOrBlank()) {
-                runCatching {
-                    signal.processGroupSenderKeyDistribution(
-                        groupId = targetGroupId,
-                        senderUserId = senderUserId,
-                        senderDeviceId = senderDeviceId,
-                        skdmBase64 = skdm,
-                    )
+            if (!targetGroupId.isNullOrBlank()) {
+                // Security check: verify sender is currently a member of targetGroupId BEFORE trusting SKDM or group_call_key
+                var members = db.getGroupMembers(targetGroupId)
+                if (members.none { it.userId == senderUserId }) {
+                    // Refresh member list once from backend in case a new member just joined
+                    runCatching {
+                        val raw = api.getString("/groups/$targetGroupId")
+                        val detail = PiccioJson.decodeFromString(com.piccio.app.data.model.GroupDetail.serializer(), raw)
+                        db.upsertGroup(detail.group, detail.members)
+                        members = detail.members
+                    }
                 }
-            }
-            if (!targetGroupId.isNullOrBlank() && !groupCallKey.isNullOrBlank()) {
-                db.setGroupSFrameKey(targetGroupId, groupCallKey)
+                val isCurrentMember = members.any { it.userId == senderUserId }
+                if (!isCurrentMember) {
+                    Log.w(
+                        "PiccioChat",
+                        "SECURITY: Rejected SKDM / group_call_key for group=$targetGroupId from non-member=$senderUserId",
+                    )
+                    db.markDeliveryProcessed(msgId)
+                    sendAckNow()
+                    return@withLock null
+                }
+
+                if (!skdm.isNullOrBlank()) {
+                    runCatching {
+                        signal.processGroupSenderKeyDistribution(
+                            groupId = targetGroupId,
+                            senderUserId = senderUserId,
+                            senderDeviceId = senderDeviceId,
+                            skdmBase64 = skdm,
+                        )
+                    }
+                }
+                if (!groupCallKey.isNullOrBlank()) {
+                    db.setGroupSFrameKey(targetGroupId, groupCallKey)
+                    onGroupSFrameKeyRotated?.invoke(targetGroupId, groupCallKey)
+                }
             }
             db.markDeliveryProcessed(msgId)
             sendAckNow()

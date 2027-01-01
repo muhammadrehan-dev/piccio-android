@@ -31,12 +31,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -49,6 +51,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -128,8 +131,10 @@ fun PokerGameDialog(
     val hands by container.gameEngine.pokerHands.collectAsState()
     val voiceMap by container.gameEngine.voiceParticipants.collectAsState()
     val activeVoiceConvId by container.gameEngine.activeVoiceConvId.collectAsState()
+    val isVoiceConnecting by container.gameEngine.isVoiceConnecting.collectAsState()
     val isVoiceMuted by container.gameEngine.isVoiceMuted.collectAsState()
     val chatsMap by container.gameEngine.gameChats.collectAsState()
+    val pendingTransfersMap by container.gameEngine.pendingPokerTransfers.collectAsState()
     val scope = rememberCoroutineScope()
 
     val table = tables[groupId]
@@ -141,7 +146,9 @@ fun PokerGameDialog(
 
     val voiceParticipants = voiceMap[convId].orEmpty()
     val inVoiceHere = activeVoiceConvId == convId
+    val connectingHere = inVoiceHere && isVoiceConnecting
     val chatMessages = chatsMap["$convId::poker"].orEmpty()
+    val pendingTransfers = pendingTransfersMap[groupId].orEmpty()
 
     var showSitModal by remember { mutableStateOf(false) }
     var showOptionsSheet by remember { mutableStateOf(false) }
@@ -149,11 +156,21 @@ fun PokerGameDialog(
     var showRaiseSheet by remember { mutableStateOf(false) }
     var showChatSheet by remember { mutableStateOf(false) }
     var showLogSheet by remember { mutableStateOf(false) }
+    var anchorMeAtBottom by remember { mutableStateOf(true) }
     var raiseAmount by remember { mutableLongStateOf(60L) }
 
     LaunchedEffect(groupId) {
         container.gameEngine.pokerSync(groupId)
         container.gameEngine.syncVoice(null, groupId)
+    }
+
+    // Always leave/stop drop-in voice when leaving the Poker table
+    DisposableEffect(convId) {
+        onDispose {
+            if (container.gameEngine.activeVoiceConvId.value == convId) {
+                container.gameEngine.leaveVoiceChat(null, groupId)
+            }
+        }
     }
 
     val players = table?.players.orEmpty()
@@ -169,11 +186,11 @@ fun PokerGameDialog(
         if (raiseAmount < minRaise) raiseAmount = minRaise
     }
 
-    // Rotate seated players so YOU are always visually anchored at Seat 1 (bottom center)
-    val seatOrder: List<PokerPlayerDto?> = remember(players, myId) {
+    // Optionally anchor local user at Seat 1 (bottom center) or keep fixed server table seat order
+    val seatOrder: List<PokerPlayerDto?> = remember(players, myId, anchorMeAtBottom) {
         val slots = arrayOfNulls<PokerPlayerDto>(8)
         if (players.isNotEmpty()) {
-            val myIdx = players.indexOfFirst { it.userId == myId }
+            val myIdx = if (anchorMeAtBottom) players.indexOfFirst { it.userId == myId } else -1
             val rotated = if (myIdx >= 0) {
                 players.drop(myIdx) + players.take(myIdx)
             } else {
@@ -370,6 +387,9 @@ fun PokerGameDialog(
                                             fontWeight = FontWeight.Bold,
                                         )
                                     }
+                                }
+                                if (isHandRunning && table?.turnDeadlineMs != null) {
+                                    TurnTimerBadge(deadlineMs = table.turnDeadlineMs)
                                 }
                             }
 
@@ -661,7 +681,9 @@ fun PokerGameDialog(
                                 shape = RoundedCornerShape(8.dp),
                             )
                             .clickable {
-                                if (inVoiceHere) {
+                                if (connectingHere) {
+                                    container.gameEngine.leaveVoiceChat(null, groupId)
+                                } else if (inVoiceHere) {
                                     container.gameEngine.toggleVoiceMute()
                                 } else {
                                     onEnsureMicPermission {
@@ -673,9 +695,13 @@ fun PokerGameDialog(
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Text(
-                            text = if (inVoiceHere) (if (isVoiceMuted) "MUTED" else "LIVE") else "JOIN",
+                            text = when {
+                                connectingHere -> "CONN…"
+                                inVoiceHere -> if (isVoiceMuted) "MUTED" else "LIVE"
+                                else -> "JOIN"
+                            },
                             color = if (inVoiceHere) Color(0xFF7CEEFF) else Color.White.copy(alpha = 0.88f),
-                            fontSize = 10.sp,
+                            fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,
                         )
                         Spacer(Modifier.height(3.dp))
@@ -695,6 +721,26 @@ fun PokerGameDialog(
                                 color = Color(0xFF7CEEFF),
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+
+                    // Always-visible red Hang Up tile when in voice or connecting
+                    if (inVoiceHere) {
+                        Box(
+                            modifier = Modifier
+                                .width(38.dp)
+                                .height(61.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(PokerNowPalette.FoldRed)
+                                .clickable { container.gameEngine.leaveVoiceChat(null, groupId) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CallEnd,
+                                contentDescription = "Leave Voice",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
@@ -867,6 +913,14 @@ fun PokerGameDialog(
                     showOptionsSheet = false
                     showTransferDialog = true
                 }
+                PokerOptionRow(
+                    Icons.Rounded.SwapHoriz,
+                    if (anchorMeAtBottom) "Seating: Me at Bottom (tap for Table Order)" else "Seating: Table Order (tap for Me at Bottom)",
+                    Color(0xFF7CEEFF),
+                ) {
+                    anchorMeAtBottom = !anchorMeAtBottom
+                    showOptionsSheet = false
+                }
                 PokerOptionRow(Icons.Rounded.Refresh, "Sync Table State", PiccioColors.IosBlue) {
                     showOptionsSheet = false
                     container.gameEngine.pokerSync(groupId)
@@ -945,9 +999,39 @@ fun PokerGameDialog(
         AlertDialog(
             containerColor = PiccioColors.DarkCard,
             onDismissRequest = { showTransferDialog = false },
-            title = { Text("Send / Lend Chips", color = Color.White, fontWeight = FontWeight.SemiBold) },
+            title = {
+                Text(
+                    if (isHandRunning) "Send Chips After This Hand" else "Send / Lend Chips",
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (isHandRunning) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFFFFD60A).copy(alpha = 0.14f))
+                                .border(0.7.dp, Color(0xFFFFD60A).copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                "A hand is currently in progress. This transfer will be queued and sent automatically after showdown.",
+                                color = Color(0xFFFFE57F),
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                            )
+                        }
+                    }
+                    if (pendingTransfers.isNotEmpty()) {
+                        Text(
+                            "Queued: ${pendingTransfers.joinToString { "${it.amount} → ${it.recipientName}" }}",
+                            color = Color(0xFF7CEEFF),
+                            fontSize = 11.5.sp,
+                        )
+                    }
                     if (recipients.isEmpty()) {
                         Text("No other members in this group.", color = PiccioColors.DarkTextSecondary)
                     } else {
@@ -987,16 +1071,25 @@ fun PokerGameDialog(
                         val target = selectedRecipient ?: return@TextButton
                         val amt = amountText.toLongOrNull() ?: return@TextButton
                         showTransferDialog = false
-                        scope.launch {
-                            runCatching { container.gameEngine.transferPokerChips(groupId, target.userId, amt) }
-                                .onSuccess { (fromBal, _) ->
-                                    onShowMessage("Sent $amt chips to ${target.bestName} (Balance: $fromBal)")
-                                }
-                                .onFailure { onShowMessage("Transfer failed: ${it.message}") }
+                        if (isHandRunning) {
+                            container.gameEngine.queuePokerTransferAfterHand(groupId, target.userId, target.bestName, amt)
+                            onShowMessage("Will send $amt chips to ${target.bestName} after this hand")
+                        } else {
+                            scope.launch {
+                                runCatching { container.gameEngine.transferPokerChips(groupId, target.userId, amt) }
+                                    .onSuccess { (fromBal, _) ->
+                                        onShowMessage("Sent $amt chips to ${target.bestName} (Balance: $fromBal)")
+                                    }
+                                    .onFailure { onShowMessage("Transfer failed: ${it.message}") }
+                            }
                         }
                     },
                 ) {
-                    Text("Send", color = PiccioColors.IosBlue, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (isHandRunning) "Send after this hand" else "Send",
+                        color = PiccioColors.IosBlue,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             },
             dismissButton = {

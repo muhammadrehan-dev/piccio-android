@@ -332,7 +332,7 @@ fun ChatsListScreen(
 
         Spacer(Modifier.height(12.dp))
 
-        // 4. Horizontal Glass Filter Chips (All | Unread N | +)
+        // 4. Horizontal Glass Filter Chips (All | Unread | Groups)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -356,24 +356,6 @@ fun ChatsListScreen(
                     label = if (groupsCount > 0) "Groups $groupsCount" else "Groups",
                     selected = filterIndex == 2,
                     onClick = { filterIndex = 2 },
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .height(32.dp)
-                    .width(40.dp)
-                    .bouncyClick(onClick = if (groupsOnly) onOpenCreateGroup else onOpenUserSearch)
-                    .glassSurface(
-                        shape = RoundedCornerShape(16.dp),
-                        fillColor = PiccioColors.GlassFillLight,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Rounded.Add,
-                    contentDescription = if (groupsOnly) "New Group" else "New Chat",
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(17.dp),
                 )
             }
         }
@@ -447,8 +429,9 @@ fun ChatsListScreen(
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(bottom = 108.dp),
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
+                contentPadding = PaddingValues(bottom = 124.dp),
             ) {
                 items(filtered, key = { it.conversationId }) { conv ->
                     val isOnline = !conv.isGroup &&
@@ -576,7 +559,20 @@ private fun ConversationRow(
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else if (conv.isGroup) {
-                    Icon(Icons.Rounded.Groups, null, tint = Color.White)
+                    val palette = groupAvatarBrush(conv.groupId ?: conv.title)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(palette),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = groupInitials(conv.title),
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                        )
+                    }
                 } else {
                     Text(
                         text = conv.title.firstOrNull()?.uppercase() ?: "?",
@@ -677,6 +673,28 @@ private fun ConversationRow(
             }
         }
     }
+}
+
+fun groupInitials(name: String): String {
+    val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    return when {
+        parts.size >= 2 -> "${parts[0].first().uppercaseChar()}${parts[1].first().uppercaseChar()}"
+        parts.size == 1 -> parts[0].take(2).uppercase()
+        else -> "G"
+    }
+}
+
+fun groupAvatarBrush(seed: String): Brush {
+    val palettes = listOf(
+        listOf(Color(0xFF0A84FF), Color(0xFF0055B8)),
+        listOf(Color(0xFF0D9488), Color(0xFF0A5C63)),
+        listOf(Color(0xFF6366F1), Color(0xFF4338CA)),
+        listOf(Color(0xFFD97706), Color(0xFF9A3412)),
+        listOf(Color(0xFFE11D48), Color(0xFF9F1239)),
+        listOf(Color(0xFF16A34A), Color(0xFF166534)),
+    )
+    val idx = (seed.hashCode() and 0x7FFFFFFF) % palettes.size
+    return Brush.linearGradient(palettes[idx])
 }
 
 @Composable

@@ -30,7 +30,7 @@ enum class WsConnectionState { DISCONNECTED, CONNECTING, CONNECTED }
 
 /**
  * Native OkHttp WebSocket engine with:
- * - Bearer header + `?token=` fallback authentication
+ * - `Authorization: Bearer <access_token>` header authentication (no token in URL)
  * - 15s application ping + 10s pong watchdog (instantly detects half-open sockets)
  * - Exponential backoff auto-reconnect + automatic JWT refresh on failure
  * - Outbound frame queuing while reconnecting
@@ -128,9 +128,8 @@ class WebSocketClient(
     }
 
     private fun openSocket(token: String) {
-        val encoded = URLEncoder.encode(token, "UTF-8")
         val request = Request.Builder()
-            .url("${AppConfig.WS_BASE_URL}?token=$encoded")
+            .url(AppConfig.WS_BASE_URL)
             .header("Authorization", "Bearer $token")
             .build()
 

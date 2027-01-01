@@ -160,6 +160,15 @@ class CallEngine(
     var liveKitRoom: Room? = null
         private set
 
+    @Volatile
+    private var liveKitKeyProvider: BaseKeyProvider? = null
+
+    fun applyRotatedGroupSFrameKey(groupId: String, newKeyB64: String) {
+        if (_state.value.mode == CallMode.GROUP && _state.value.groupId == groupId) {
+            runCatching { liveKitKeyProvider?.setSharedKey(newKeyB64) }
+        }
+    }
+
     // Signaling state
     @Volatile
     private var isCurrentCallIncoming = false
@@ -488,7 +497,8 @@ class CallEngine(
                 s.phase == CallPhase.CONNECTED) &&
             s.callType == CallType.AUDIO &&
             !s.isVideoEnabled &&
-            !s.isSpeakerOn
+            !s.isSpeakerOn &&
+            !audioController.hasExternalHeadsetConnected()
         audioController.updateProximityScreenOff(useProximity)
     }
 
@@ -558,6 +568,7 @@ class CallEngine(
                 val keyProvider = BaseKeyProvider(enableSharedKey = true).apply {
                     setSharedKey(sframeKey)
                 }
+                liveKitKeyProvider = keyProvider
                 val room = LiveKit.create(
                     appContext = context.applicationContext,
                     options = RoomOptions(
@@ -588,10 +599,10 @@ class CallEngine(
                 room.connect(targetUrl, tokenInfo.token)
                 room.localParticipant.setMicrophoneEnabled(true)
                 room.localParticipant.setCameraEnabled(isVideo)
-                audioController.setSpeakerphone(_state.value.isSpeakerOn)
+                audioController.setSpeakerphone(_state.value.isSpeakerOn && !audioController.hasExternalHeadsetConnected())
                 scope.launch {
                     delay(350L)
-                    if (_state.value.isActive) {
+                    if (_state.value.isActive && !audioController.hasExternalHeadsetConnected()) {
                         audioController.setSpeakerphone(_state.value.isSpeakerOn)
                     }
                 }
@@ -1334,6 +1345,7 @@ class CallEngine(
             liveKitEventsJob = null
             lkRoomToDispose = liveKitRoom
             liveKitRoom = null
+            liveKitKeyProvider = null
 
             capToDispose = videoCapturer
             videoCapturer = null

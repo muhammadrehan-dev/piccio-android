@@ -15,6 +15,7 @@ import com.piccio.app.data.model.PublicUser
 import com.piccio.app.data.model.RemoteDevicePreKeyBundle
 import com.piccio.app.data.model.TotpSetupResponse
 import com.piccio.app.data.model.TotpStatusResponse
+import com.piccio.app.data.model.TotpVerifyResponse
 import com.piccio.app.data.model.UserKeyBundlesResponse
 import com.piccio.app.data.model.UserPresence
 import kotlinx.serialization.SerialName
@@ -49,6 +50,7 @@ private data class LoginRequest(
     @SerialName("device_name") val deviceName: String,
     val platform: String = AppConfig.PLATFORM,
     @SerialName("totp_code") val totpCode: String? = null,
+    @SerialName("recovery_code") val recoveryCode: String? = null,
 )
 
 @Serializable
@@ -99,6 +101,7 @@ class AuthRepository(
         username: String,
         password: String,
         totpCode: String? = null,
+        recoveryCode: String? = null,
     ): AuthResponse {
         val prevUser = vault.currentUser
         val sameAccount = prevUser != null && prevUser.username.equals(username.trim(), ignoreCase = true)
@@ -112,6 +115,7 @@ class AuthRepository(
                 deviceId = reuseDeviceId,
                 deviceName = deviceName(),
                 totpCode = totpCode?.trim()?.takeIf { it.isNotEmpty() },
+                recoveryCode = recoveryCode?.trim()?.takeIf { it.isNotEmpty() },
             ),
         )
         // Perform network login BEFORE wiping local state so a totp_required 401 never wipes data prematurely
@@ -140,9 +144,12 @@ class AuthRepository(
         return PiccioJson.decodeFromString(TotpSetupResponse.serializer(), raw)
     }
 
-    suspend fun verifyTotp(code: String) {
+    suspend fun verifyTotp(code: String): List<String> {
         val body = buildJsonObject { put("code", code.trim()) }.toString()
-        apiClient.postJson("/auth/2fa/verify", body)
+        val raw = apiClient.postJson("/auth/2fa/verify", body)
+        return runCatching {
+            PiccioJson.decodeFromString(TotpVerifyResponse.serializer(), raw).recoveryCodes
+        }.getOrDefault(emptyList())
     }
 
     suspend fun disableTotp(password: String, code: String) {

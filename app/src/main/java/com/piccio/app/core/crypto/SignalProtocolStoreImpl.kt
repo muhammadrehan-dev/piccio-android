@@ -16,6 +16,7 @@ import org.signal.libsignal.protocol.state.SessionRecord
 import org.signal.libsignal.protocol.state.SignalProtocolStore
 import org.signal.libsignal.protocol.state.SignedPreKeyRecord
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * SQLCipher-backed implementation of Signal's official Rust/JNI SignalProtocolStore
@@ -31,9 +32,48 @@ class SignalProtocolStoreImpl(
     @Volatile
     private var cachedRegId: Int? = null
 
+    // Tracks untrusted changed remote identity keys awaiting explicit user verification/trust
+    private val pendingUntrustedIdentities = ConcurrentHashMap<String, IdentityKey>()
+    private val _changedIdentityUserIds = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
+    val changedIdentityUserIds: kotlinx.coroutines.flow.StateFlow<Set<String>> = _changedIdentityUserIds
+
     fun clearMemoryCache() {
         cachedIdentity = null
         cachedRegId = null
+        pendingUntrustedIdentities.clear()
+        _changedIdentityUserIds.value = emptySet()
+    }
+
+    private fun userIdOf(address: SignalProtocolAddress): String =
+        address.name.substringBefore("::")
+
+    fun trustPendingIdentityForUser(userId: String) {
+        val prefix = "$userId::"
+        val matching = pendingUntrustedIdentities.entries.filter { it.key.startsWith(prefix) }
+        for ((key, newIdentity) in matching) {
+            val cv = ContentValues().apply {
+                put("address", key)
+                put("identity_key", newIdentity.serialize())
+            }
+            db().insertWithOnConflict(
+                "signal_identities",
+                null,
+                cv,
+                SQLiteDatabase.CONFLICT_REPLACE,
+            )
+            pendingUntrustedIdentities.remove(key)
+        }
+        _changedIdentityUserIds.value = _changedIdentityUserIds.value - userId
+    }
+
+    fun dismissIdentityChangeForUser(userId: String) {
+        _changedIdentityUserIds.value = _changedIdentityUserIds.value - userId
+    }
+
+    fun markIdentityChangedForUser(userId: String) {
+        if (userId.isNotBlank()) {
+            _changedIdentityUserIds.value = _changedIdentityUserIds.value + userId
+        }
     }
 
     private fun db(): SQLiteDatabase = piccioDb.rawDb()
@@ -89,6 +129,13 @@ class SignalProtocolStoreImpl(
     override fun saveIdentity(address: SignalProtocolAddress, identityKey: IdentityKey): Boolean {
         val existing = getIdentity(address)
         val changed = existing != null && existing != identityKey
+        if (changed) {
+            // Do NOT silently overwrite a pinned peer identity key — stage it until user verifies/trusts
+            val key = addrKey(address)
+            pendingUntrustedIdentities[key] = identityKey
+            markIdentityChangedForUser(userIdOf(address))
+            return true
+        }
         val cv = ContentValues().apply {
             put("address", addrKey(address))
             put("identity_key", identityKey.serialize())
@@ -99,7 +146,7 @@ class SignalProtocolStoreImpl(
             cv,
             SQLiteDatabase.CONFLICT_REPLACE,
         )
-        return changed
+        return false
     }
 
     override fun isTrustedIdentity(
@@ -107,9 +154,15 @@ class SignalProtocolStoreImpl(
         identityKey: IdentityKey,
         direction: IdentityKeyStore.Direction,
     ): Boolean {
-        // WhatsApp-style auto-trust on peer reinstall/rekey so E2EE sessions recover
-        // automatically; saveIdentity still persists the updated key for Safety Number verification.
-        return true
+        val existing = getIdentity(address)
+        // Trust On First Use (TOFU) when we have never seen this device identity before
+        if (existing == null) return true
+        // Exact match with the stored identity key
+        if (existing == identityKey) return true
+        // Key changed! Record the change so the UI alerts the user with a Safety Number warning banner/dialog
+        pendingUntrustedIdentities[addrKey(address)] = identityKey
+        markIdentityChangedForUser(userIdOf(address))
+        return false
     }
 
     override fun getIdentity(address: SignalProtocolAddress): IdentityKey? {
@@ -358,6 +411,14 @@ class SignalProtocolStoreImpl(
             "signal_sender_keys",
             "distribution_id = ? AND sender_name = ? AND sender_device_id = ?",
             arrayOf(distributionId.toString(), sender.name, sender.deviceId.toString()),
+        )
+    }
+
+    fun deleteAllSenderKeysForGroup(distributionId: UUID) {
+        db().delete(
+            "signal_sender_keys",
+            "distribution_id = ?",
+            arrayOf(distributionId.toString()),
         )
     }
 }

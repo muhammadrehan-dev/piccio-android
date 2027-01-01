@@ -76,6 +76,17 @@ class SignalEngine(
 ) {
     private val cryptoMutex = Mutex()
 
+    val changedIdentityUserIds: kotlinx.coroutines.flow.StateFlow<Set<String>>?
+        get() = sqliteStore?.changedIdentityUserIds
+
+    fun trustPendingIdentityForUser(userId: String) {
+        sqliteStore?.trustPendingIdentityForUser(userId)
+    }
+
+    fun dismissIdentityChangeForUser(userId: String) {
+        sqliteStore?.dismissIdentityChangeForUser(userId)
+    }
+
     fun addressFor(userId: String, deviceUuid: String): SignalProtocolAddress =
         SignalProtocolAddress("$userId::$deviceUuid", 1)
 
@@ -282,11 +293,12 @@ class SignalEngine(
         localUserId: String,
         localDeviceId: String,
     ): String {
-        val sender = addressFor(localUserId, localDeviceId)
         val distId = distributionIdFor(groupId)
         cryptoMutex.withLock {
             withContext(Dispatchers.IO) {
-                sqliteStore?.deleteSenderKey(sender, distId)
+                // Clear ALL cached sender keys for this group so every remaining member rotates cleanly
+                // and the removed member's old sender key can never be reused.
+                sqliteStore?.deleteAllSenderKeysForGroup(distId)
             }
         }
         db?.clearGroupSkdmSent(groupId)

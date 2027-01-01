@@ -26,7 +26,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -171,10 +175,13 @@ fun TwoFactorChallengeDialog(
     error: String?,
     onCodeChange: (String) -> Unit,
     onVerify: (String) -> Unit,
+    onVerifyRecoveryCode: ((String) -> Unit)? = null,
     onCancel: () -> Unit,
 ) {
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
+    var useRecovery by remember { mutableStateOf(false) }
+    var recoveryInput by remember { mutableStateOf("") }
 
     Dialog(
         onDismissRequest = { if (!isLoading) onCancel() },
@@ -230,7 +237,11 @@ fun TwoFactorChallengeDialog(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Enter the 6-digit code from your authenticator app to finish signing in.",
+                text = if (useRecovery) {
+                    "Enter one of your single-use 2FA recovery codes to finish signing in."
+                } else {
+                    "Enter the 6-digit code from your authenticator app to finish signing in."
+                },
                 color = PiccioColors.DarkTextSecondary,
                 fontSize = 13.5.sp,
                 lineHeight = 19.sp,
@@ -239,15 +250,59 @@ fun TwoFactorChallengeDialog(
 
             Spacer(Modifier.height(22.dp))
 
-            OtpDigitBoxes(
-                code = code,
-                onCodeChange = onCodeChange,
-                isError = !error.isNullOrBlank(),
-                autoFocus = true,
-                onComplete = { completed ->
-                    if (!isLoading) onVerify(completed)
-                },
-            )
+            if (useRecovery) {
+                BasicTextField(
+                    value = recoveryInput,
+                    onValueChange = { recoveryInput = it.trim().uppercase().take(32) },
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                    ),
+                    cursorBrush = SolidColor(PiccioColors.IosBlue),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (recoveryInput.isNotBlank() && !isLoading) {
+                                onVerifyRecoveryCode?.invoke(recoveryInput)
+                            }
+                        },
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF141820))
+                        .border(1.2.dp, PiccioColors.IosBlue, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp),
+                    decorationBox = { inner ->
+                        Box(contentAlignment = Alignment.Center) {
+                            if (recoveryInput.isEmpty()) {
+                                Text(
+                                    text = "XXXX-XXXX",
+                                    color = PiccioColors.DarkTextSecondary.copy(alpha = 0.6f),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 16.sp,
+                                )
+                            }
+                            inner()
+                        }
+                    },
+                )
+            } else {
+                OtpDigitBoxes(
+                    code = code,
+                    onCodeChange = onCodeChange,
+                    isError = !error.isNullOrBlank(),
+                    autoFocus = true,
+                    onComplete = { completed ->
+                        if (!isLoading) onVerify(completed)
+                    },
+                )
+            }
 
             Spacer(Modifier.height(12.dp))
 
@@ -257,10 +312,15 @@ fun TwoFactorChallengeDialog(
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color.White.copy(alpha = 0.06f))
                     .clickable(enabled = !isLoading) {
-                        val pasted = clipboard.getText()?.text.orEmpty().filter { it.isDigit() }.take(6)
-                        if (pasted.isNotEmpty()) {
-                            onCodeChange(pasted)
-                            if (pasted.length == 6) onVerify(pasted)
+                        val raw = clipboard.getText()?.text.orEmpty().trim()
+                        if (useRecovery) {
+                            if (raw.isNotEmpty()) recoveryInput = raw.uppercase().take(32)
+                        } else {
+                            val pasted = raw.filter { it.isDigit() }.take(6)
+                            if (pasted.isNotEmpty()) {
+                                onCodeChange(pasted)
+                                if (pasted.length == 6) onVerify(pasted)
+                            }
                         }
                     }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -274,10 +334,24 @@ fun TwoFactorChallengeDialog(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "Paste Code",
+                    text = if (useRecovery) "Paste Recovery Code" else "Paste Code",
                     color = Color(0xFF7CEEFF),
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium,
+                )
+            }
+
+            if (onVerifyRecoveryCode != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = if (useRecovery) "Use 6-digit authenticator code instead" else "Use a recovery code instead",
+                    color = PiccioColors.IosBlue,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = !isLoading) { useRecovery = !useRecovery }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
 
@@ -293,14 +367,21 @@ fun TwoFactorChallengeDialog(
 
             Spacer(Modifier.height(20.dp))
 
-            val canVerify = code.length == 6 && !isLoading
+            val canVerify = if (useRecovery) {
+                recoveryInput.isNotBlank() && !isLoading
+            } else {
+                code.length == 6 && !isLoading
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(if (canVerify) PiccioColors.IosBlue else Color(0xFF1E2634))
-                    .clickable(enabled = canVerify) { onVerify(code) },
+                    .clickable(enabled = canVerify) {
+                        if (useRecovery) onVerifyRecoveryCode?.invoke(recoveryInput)
+                        else onVerify(code)
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 if (isLoading) {

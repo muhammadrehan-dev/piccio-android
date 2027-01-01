@@ -62,10 +62,18 @@ data class PokerTableState(
     val pot: Long = 0L,
     val currentBet: Long = 0L,
     val turnUserId: String? = null,
+    val turnDeadlineMs: Long? = null,
     val community: List<String> = emptyList(),
     val players: List<PokerPlayerDto> = emptyList(),
     val winners: List<String> = emptyList(),
     val winningHand: String? = null,
+)
+
+data class PendingPokerTransfer(
+    val groupId: String,
+    val toUserId: String,
+    val recipientName: String,
+    val amount: Long,
 )
 
 data class ChessRoomState(
@@ -88,12 +96,14 @@ data class LudoPlayerDto(
     val color: String = "red",
     @SerialName("start_offset") val startOffset: Int = 0,
     val tokens: List<Int> = listOf(-1, -1, -1, -1),
+    val ready: Boolean = false,
 )
 
 data class LudoRoomState(
     val conversationId: String,
     val phase: String = "waiting",
     val turnUserId: String? = null,
+    val turnDeadlineMs: Long? = null,
     val players: List<LudoPlayerDto> = emptyList(),
     val lastDice: Int? = null,
     val awaitingMove: Boolean = false,
@@ -128,9 +138,15 @@ class GameEngine(
     private var wsJob: Job? = null
     private var voiceRoom: Room? = null
     private var voiceRoomEventsJob: Job? = null
+    private var voiceConnectJob: Job? = null
+    @Volatile
+    private var voiceGeneration: Long = 0L
 
     private val _pokerTables = MutableStateFlow<Map<String, PokerTableState>>(emptyMap())
     val pokerTables: StateFlow<Map<String, PokerTableState>> = _pokerTables.asStateFlow()
+
+    private val _pendingPokerTransfers = MutableStateFlow<Map<String, List<PendingPokerTransfer>>>(emptyMap())
+    val pendingPokerTransfers: StateFlow<Map<String, List<PendingPokerTransfer>>> = _pendingPokerTransfers.asStateFlow()
 
     private val _pokerHands = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     val pokerHands: StateFlow<Map<String, List<String>>> = _pokerHands.asStateFlow()
@@ -146,6 +162,9 @@ class GameEngine(
 
     private val _activeVoiceConvId = MutableStateFlow<String?>(null)
     val activeVoiceConvId: StateFlow<String?> = _activeVoiceConvId.asStateFlow()
+
+    private val _isVoiceConnecting = MutableStateFlow(false)
+    val isVoiceConnecting: StateFlow<Boolean> = _isVoiceConnecting.asStateFlow()
 
     private val _isVoiceMuted = MutableStateFlow(false)
     val isVoiceMuted: StateFlow<Boolean> = _isVoiceMuted.asStateFlow()
@@ -186,6 +205,7 @@ class GameEngine(
     fun clearMemoryState() {
         _pokerTables.value = emptyMap()
         _pokerHands.value = emptyMap()
+        _pendingPokerTransfers.value = emptyMap()
         _chessGames.value = emptyMap()
         _ludoGames.value = emptyMap()
         _voiceParticipants.value = emptyMap()
@@ -221,6 +241,31 @@ class GameEngine(
                 if (amount != null) put("amount", amount)
             }.toString(),
         )
+    }
+
+    fun queuePokerTransferAfterHand(groupId: String, toUserId: String, recipientName: String, amount: Long) {
+        val current = _pendingPokerTransfers.value[groupId].orEmpty()
+        val item = PendingPokerTransfer(groupId, toUserId, recipientName, amount)
+        _pendingPokerTransfers.value = _pendingPokerTransfers.value + (groupId to (current + item))
+        _events.tryEmit("Queued $amount chips to $recipientName (sends after this hand)")
+    }
+
+    private fun flushPendingPokerTransfersIfReady(groupId: String, phase: String) {
+        if (phase != "waiting" && phase != "showdown") return
+        val queued = _pendingPokerTransfers.value[groupId].orEmpty()
+        if (queued.isEmpty()) return
+        _pendingPokerTransfers.value = _pendingPokerTransfers.value - groupId
+        scope.launch {
+            for (t in queued) {
+                runCatching { transferPokerChips(t.groupId, t.toUserId, t.amount) }
+                    .onSuccess { (fromBal, _) ->
+                        _events.tryEmit("Sent queued ${t.amount} chips to ${t.recipientName} (Balance: $fromBal)")
+                    }
+                    .onFailure {
+                        _events.tryEmit("Queued transfer to ${t.recipientName} failed: ${it.message}")
+                    }
+            }
+        }
     }
 
     suspend fun transferPokerChips(groupId: String, toUserId: String, amount: Long): Pair<Long, Long> {
@@ -292,6 +337,16 @@ class GameEngine(
         )
     }
 
+    fun ludoReady(peerUserId: String?, groupId: String?, ready: Boolean) {
+        ws.sendJson(
+            buildJsonObject {
+                put("type", "ludo.ready")
+                putRoomTarget(peerUserId, groupId)
+                put("ready", ready)
+            }.toString(),
+        )
+    }
+
     fun ludoStart(peerUserId: String?, groupId: String?) = sendRoomAction("ludo.start", peerUserId, groupId)
     fun ludoRoll(peerUserId: String?, groupId: String?) = sendRoomAction("ludo.roll", peerUserId, groupId)
     fun ludoSync(peerUserId: String?, groupId: String?) = sendRoomAction("ludo.sync", peerUserId, groupId)
@@ -319,9 +374,14 @@ class GameEngine(
 
     fun joinVoiceChat(peerUserId: String?, groupId: String?) {
         val convId = convIdFor(peerUserId, groupId) ?: return
-        scope.launch {
-            runCatching {
-                leaveVoiceRoomInternal()
+        val gen = ++voiceGeneration
+        leaveVoiceRoomInternal(resetConnecting = false)
+        _activeVoiceConvId.value = convId
+        _isVoiceConnecting.value = true
+        _isVoiceMuted.value = false
+
+        voiceConnectJob = scope.launch {
+            try {
                 sendRoomAction("voice.join", peerUserId, groupId)
                 val body = buildJsonObject {
                     if (!groupId.isNullOrBlank()) put("group_id", groupId)
@@ -329,13 +389,15 @@ class GameEngine(
                     put("call_type", "audio")
                 }.toString()
                 val raw = api.postJson("/calls/group-token", body)
+                if (gen != voiceGeneration) return@launch
+
                 val tokenInfo = PiccioJson.decodeFromString(GroupCallToken.serializer(), raw)
                 val lkUrl = tokenInfo.livekitUrl.trim().let {
                     if (it.isEmpty() || it.startsWith("ws://127.0.0.1") || it.startsWith("ws://localhost")) {
                         AppConfig.DEFAULT_LIVEKIT_URL
                     } else it
                 }
-                audioController.configureForCall(speakerOn = true)
+                audioController.configureForCall(speakerOn = !audioController.hasExternalHeadsetConnected())
                 val room = LiveKit.create(
                     appContext = context.applicationContext,
                     options = RoomOptions(adaptiveStream = false, dynacast = true),
@@ -345,40 +407,58 @@ class GameEngine(
                         ),
                     ),
                 )
+                if (gen != voiceGeneration) {
+                    runCatching { room.disconnect() }
+                    runCatching { room.release() }
+                    return@launch
+                }
                 voiceRoom = room
                 voiceRoomEventsJob = scope.launch {
                     room.events.collect { ev ->
-                        if (ev is RoomEvent.Disconnected) {
+                        if (ev is RoomEvent.Disconnected && gen == voiceGeneration) {
                             _activeVoiceConvId.value = null
+                            _isVoiceConnecting.value = false
                             _isVoiceMuted.value = false
                         }
                     }
                 }
                 room.connect(lkUrl, tokenInfo.token)
+                if (gen != voiceGeneration) {
+                    runCatching { room.disconnect() }
+                    runCatching { room.release() }
+                    return@launch
+                }
                 room.localParticipant.setMicrophoneEnabled(true)
-                // Re-enforce main loudspeaker after WebRTC/AudioRecord opens (prevents earpiece fallback)
-                audioController.setSpeakerphone(true)
-                scope.launch {
-                    delay(350L)
-                    if (_activeVoiceConvId.value == convId) {
-                        audioController.setSpeakerphone(true)
+                // Only force loudspeaker when no Bluetooth/wired headset is attached
+                if (!audioController.hasExternalHeadsetConnected()) {
+                    audioController.setSpeakerphone(true)
+                    scope.launch {
+                        delay(350L)
+                        if (gen == voiceGeneration && _activeVoiceConvId.value == convId && !audioController.hasExternalHeadsetConnected()) {
+                            audioController.setSpeakerphone(true)
+                        }
                     }
                 }
-                _activeVoiceConvId.value = convId
+                _isVoiceConnecting.value = false
                 _isVoiceMuted.value = false
-            }.onFailure { err ->
-                Log.e("PiccioGames", "Drop-in voice join failed: ${err.message}", err)
-                _events.tryEmit("Voice join failed: ${err.message}")
-                leaveVoiceRoomInternal()
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (err: Exception) {
+                if (gen == voiceGeneration) {
+                    Log.e("PiccioGames", "Drop-in voice join failed: ${err.message}", err)
+                    _events.tryEmit("Voice join failed: ${err.message}")
+                    leaveVoiceRoomInternal()
+                }
             }
         }
     }
 
     fun leaveVoiceChat(peerUserId: String?, groupId: String?) {
+        ++voiceGeneration
         if (!peerUserId.isNullOrBlank() || !groupId.isNullOrBlank()) {
             sendRoomAction("voice.leave", peerUserId, groupId)
         }
-        scope.launch { leaveVoiceRoomInternal() }
+        leaveVoiceRoomInternal()
     }
 
     fun toggleVoiceMute() {
@@ -389,17 +469,28 @@ class GameEngine(
         }
     }
 
-    private fun leaveVoiceRoomInternal() {
+    private fun leaveVoiceRoomInternal(resetConnecting: Boolean = true) {
+        val hadActiveOrConnecting = _activeVoiceConvId.value != null || _isVoiceConnecting.value || voiceRoom != null
+        voiceConnectJob?.cancel()
+        voiceConnectJob = null
         voiceRoomEventsJob?.cancel()
         voiceRoomEventsJob = null
-        runCatching { voiceRoom?.disconnect() }
-        runCatching { voiceRoom?.release() }
+        val roomToClose = voiceRoom
         voiceRoom = null
-        if (_activeVoiceConvId.value != null) {
+        if (roomToClose != null) {
+            scope.launch {
+                runCatching { roomToClose.disconnect() }
+                runCatching { roomToClose.release() }
+            }
+        }
+        if (hadActiveOrConnecting) {
             runCatching { audioController.resetAudio() }
         }
-        _activeVoiceConvId.value = null
-        _isVoiceMuted.value = false
+        if (resetConnecting) {
+            _activeVoiceConvId.value = null
+            _isVoiceConnecting.value = false
+            _isVoiceMuted.value = false
+        }
     }
 
     fun sendGameChat(peerUserId: String?, groupId: String?, game: String, text: String) {
@@ -425,6 +516,7 @@ class GameEngine(
         val pot = frame["pot"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.longOrNull ?: 0L
         val currentBet = frame["current_bet"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.longOrNull ?: 0L
         val turnUserId = frame["turn_user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+        val turnDeadlineMs = frame["turn_deadline_ms"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.longOrNull
         val community = (frame["community"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.content } ?: emptyList()
         val players = (frame["players"] as? JsonArray)?.let {
             runCatching { PiccioJson.decodeFromJsonElement(ListSerializer(PokerPlayerDto.serializer()), it) }
@@ -445,12 +537,14 @@ class GameEngine(
             pot = pot,
             currentBet = currentBet,
             turnUserId = turnUserId,
+            turnDeadlineMs = turnDeadlineMs,
             community = community,
             players = players,
             winners = winners,
             winningHand = winningHand,
         )
         _pokerTables.value = _pokerTables.value + (groupId to state)
+        flushPendingPokerTransfersIfReady(groupId, phase)
     }
 
     private fun handlePokerHand(frame: JsonObject) {
@@ -514,6 +608,8 @@ class GameEngine(
             conversationId = convId,
             phase = phaseVal,
             turnUserId = turnUserId,
+            turnDeadlineMs = g["turn_deadline_ms"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.longOrNull
+                ?: frame["turn_deadline_ms"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.longOrNull,
             players = players,
             lastDice = g["last_dice"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.intOrNull,
             awaitingMove = g["awaiting_move"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.booleanOrNull == true,

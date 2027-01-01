@@ -71,6 +71,7 @@ fun LinkedDevicesScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var showManualDialog by remember { mutableStateOf(false) }
     var manualToken by remember { mutableStateOf("") }
+    var pendingQrToApprove by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     fun reload() {
@@ -99,7 +100,7 @@ fun LinkedDevicesScreen(
     val qrScannerLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
         val contents = result.contents
         if (!contents.isNullOrBlank()) {
-            approveScannedQr(contents)
+            pendingQrToApprove = contents
         }
     }
 
@@ -369,6 +370,65 @@ fun LinkedDevicesScreen(
         }
     }
 
+    if (pendingQrToApprove != null) {
+        val rawQr = pendingQrToApprove!!
+        AlertDialog(
+            containerColor = PiccioColors.DarkCard,
+            onDismissRequest = { if (!approving) pendingQrToApprove = null },
+            title = {
+                Text(
+                    "Link this browser?",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Only approve if you just scanned this QR code on web.piccio.muhammadrehan-dev.me.",
+                        color = Color.White.copy(alpha = 0.9f),
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(PiccioColors.Danger.copy(alpha = 0.14f))
+                            .border(0.7.dp, PiccioColors.Danger.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                    ) {
+                        Text(
+                            "Security warning: Linking grants this browser access to your account and messages. Never scan a QR code sent by someone else.",
+                            color = PiccioColors.Danger,
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !approving,
+                    onClick = {
+                        pendingQrToApprove = null
+                        approveScannedQr(rawQr)
+                    },
+                ) {
+                    Text("Link Browser", color = PiccioColors.IosBlue, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !approving,
+                    onClick = { pendingQrToApprove = null },
+                ) {
+                    Text("Cancel", color = PiccioColors.DarkTextSecondary)
+                }
+            },
+        )
+    }
+
     if (showManualDialog) {
         AlertDialog(
             containerColor = PiccioColors.DarkCard,
@@ -397,7 +457,7 @@ fun LinkedDevicesScreen(
                         val tok = manualToken
                         manualToken = ""
                         showManualDialog = false
-                        approveScannedQr(tok)
+                        pendingQrToApprove = tok
                     },
                 ) {
                     Text("Approve", color = PiccioColors.IosBlue, fontWeight = FontWeight.SemiBold)

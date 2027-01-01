@@ -343,6 +343,13 @@ class PiccioDatabase(
         encoded
     }
 
+    suspend fun rotateGroupSFrameKey(groupId: String): String = withContext(Dispatchers.IO) {
+        val raw = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val encoded = Base64.encodeToString(raw, Base64.NO_WRAP)
+        setGroupSFrameKey(groupId, encoded)
+        encoded
+    }
+
     suspend fun setGroupSFrameKey(groupId: String, keyB64: String) = withContext(Dispatchers.IO) {
         val db = ensureDb()
         val cv = ContentValues().apply { put("sframe_key_b64", keyB64) }
@@ -394,11 +401,53 @@ class PiccioDatabase(
     fun observeConversations(): Flow<List<ConversationSummary>> = observe {
         ensureDb().rawQuery(
             """
-            SELECT id, is_group, peer_user_id, group_id, title, avatar_url,
-                   last_message_preview, last_message_at_ms, last_message_status,
-                   last_message_outgoing, unread_count
-            FROM conversations
-            ORDER BY COALESCE(last_message_at_ms, 0) DESC
+            SELECT c.id, c.is_group, c.peer_user_id, c.group_id, c.title, c.avatar_url,
+                   CASE
+                       WHEN c.is_group = 1 AND m.id IS NOT NULL THEN
+                           CASE
+                               WHEN m.is_deleted = 1 THEN 'This message was deleted'
+                               WHEN m.is_outgoing = 1 THEN 'You: ' ||
+                                   CASE m.kind
+                                       WHEN 'image' THEN 'Photo'
+                                       WHEN 'audio' THEN 'Voice message'
+                                       WHEN 'file' THEN 'File'
+                                       ELSE m.text
+                                   END
+                               ELSE COALESCE(
+                                   NULLIF((SELECT ct.display_name FROM contacts ct WHERE ct.id = m.sender_user_id LIMIT 1), ''),
+                                   NULLIF((SELECT gm.display_name FROM group_members gm WHERE gm.group_id = c.group_id AND gm.user_id = m.sender_user_id LIMIT 1), ''),
+                                   NULLIF((SELECT gm.username FROM group_members gm WHERE gm.group_id = c.group_id AND gm.user_id = m.sender_user_id LIMIT 1), ''),
+                                   'Member'
+                               ) || ': ' ||
+                                   CASE m.kind
+                                       WHEN 'image' THEN 'Photo'
+                                       WHEN 'audio' THEN 'Voice message'
+                                       WHEN 'file' THEN 'File'
+                                       ELSE m.text
+                                   END
+                           END
+                       WHEN (c.last_message_preview IS NULL OR c.last_message_preview = '') AND m.id IS NOT NULL THEN
+                           CASE
+                               WHEN m.is_deleted = 1 THEN 'This message was deleted'
+                               WHEN m.kind = 'image' THEN 'Photo'
+                               WHEN m.kind = 'audio' THEN 'Voice message'
+                               WHEN m.kind = 'file' THEN 'File'
+                               ELSE m.text
+                           END
+                       ELSE c.last_message_preview
+                   END AS resolved_preview,
+                   COALESCE(m.created_at_ms, c.last_message_at_ms) AS resolved_ts,
+                   COALESCE(m.status, c.last_message_status) AS resolved_status,
+                   COALESCE(m.is_outgoing, c.last_message_outgoing) AS resolved_outgoing,
+                   c.unread_count
+            FROM conversations c
+            LEFT JOIN messages m ON m.id = (
+                SELECT m2.id FROM messages m2
+                WHERE m2.conversation_id = c.id
+                ORDER BY m2.created_at_ms DESC
+                LIMIT 1
+            )
+            ORDER BY COALESCE(resolved_ts, 0) DESC
             """.trimIndent(),
             emptyArray(),
         ).use { c ->
@@ -412,7 +461,7 @@ class PiccioDatabase(
                             groupId = c.getStringOrNull(3),
                             title = c.getString(4),
                             avatarUrl = c.getStringOrNull(5),
-                            lastMessagePreview = c.getString(6),
+                            lastMessagePreview = c.getStringOrNull(6).orEmpty(),
                             lastMessageAtMs = if (c.isNull(7)) null else c.getLong(7),
                             lastMessageStatus = c.getStringOrNull(8)
                                 ?.let { MessageStatus.fromString(it) },

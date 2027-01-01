@@ -94,6 +94,11 @@ data class TotpSetupResponse(
     @SerialName("otpauth_uri") val otpauthUri: String = "",
 )
 
+@Serializable
+data class TotpVerifyResponse(
+    @SerialName("recovery_codes") val recoveryCodes: List<String> = emptyList(),
+)
+
 @Immutable
 @Serializable
 data class ReplyReference(

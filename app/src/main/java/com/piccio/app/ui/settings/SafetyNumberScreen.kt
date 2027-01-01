@@ -14,8 +14,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -57,6 +61,8 @@ fun SafetyNumberScreen(
     var safetyNumber by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var pickerExpanded by remember { mutableStateOf(false) }
+    val changedIds by container.chatEngine.identityChangedUserIds.collectAsState()
+    val peerIdentityChanged = selectedPeer != null && selectedPeer!!.id in changedIds
 
     LaunchedEffect(Unit) {
         loading = true
@@ -169,6 +175,40 @@ fun SafetyNumberScreen(
                                 .fillMaxWidth()
                                 .padding(18.dp),
                         )
+                    }
+
+                    if (peerIdentityChanged) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF332018)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "Safety Number Changed",
+                                    color = Color(0xFFFFB74D),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.5.sp,
+                                )
+                                Text(
+                                    text = "${selectedPeer?.bestName ?: "This contact"}'s identity key changed. Verify the 60-digit number above before continuing encrypted messaging.",
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    fontSize = 13.sp,
+                                )
+                                Button(
+                                    onClick = {
+                                        val p = selectedPeer ?: return@Button
+                                        container.chatEngine.trustNewIdentityKey(p.id)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = PiccioColors.IosBlue),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text("Mark as Verified & Trust Key", color = Color.White)
+                                }
+                            }
+                        }
                     }
                 }
 

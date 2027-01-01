@@ -74,7 +74,11 @@ class AppContainer(private val appContext: Context) {
     val authRepo: AuthRepository by lazy { AuthRepository(apiClient, vault, signalEngine, db) }
     val mediaRepo: MediaRepository by lazy { MediaRepository(appContext, apiClient, db) }
     val chatEngine: ChatEngine by lazy {
-        ChatEngine(apiClient, wsClient, signalEngine, authRepo, mediaRepo, db, vault)
+        ChatEngine(apiClient, wsClient, signalEngine, authRepo, mediaRepo, db, vault).also { ce ->
+            ce.onGroupSFrameKeyRotated = { gId, newKey ->
+                callEngine.applyRotatedGroupSFrameKey(gId, newKey)
+            }
+        }
     }
     val voicePlayer: VoicePlayerController by lazy {
         VoicePlayerController(mediaRepo, chatEngine)
@@ -329,13 +333,18 @@ class AppContainer(private val appContext: Context) {
         _authState.value = _authState.value.copy(totpRequired = false, error = null)
     }
 
-    fun login(username: String, password: String, totpCode: String? = null) {
+    fun login(
+        username: String,
+        password: String,
+        totpCode: String? = null,
+        recoveryCode: String? = null,
+    ) {
         appScope.launch {
             _authState.value = _authState.value.copy(isLoading = true, error = null)
             signalStore.clearMemoryCache()
             chatEngine.clearMemoryState()
             socialRepo.clearMemoryState()
-            runCatching { authRepo.login(username, password, totpCode) }
+            runCatching { authRepo.login(username, password, totpCode, recoveryCode) }
                 .onSuccess { res ->
                     _authState.value = AuthUiState(
                         status = AuthStatus.AUTHENTICATED,

@@ -57,8 +57,34 @@ class PiccioMessagingService : FirebaseMessagingService() {
                 "friend_request", "friend.request" -> handleFriendWakeup(container, data, accepted = false)
                 "friend_accepted", "friend.accepted" -> handleFriendWakeup(container, data, accepted = true)
                 "chess_invite" -> handleChessInviteWakeup(container, data)
+                "game_turn" -> handleGameTurnWakeup(container, data)
             }
         }
+    }
+
+    private suspend fun handleGameTurnWakeup(
+        container: com.piccio.app.core.di.AppContainer,
+        data: Map<String, String>,
+    ) {
+        val gameRaw = data["game"]?.trim().orEmpty().lowercase()
+        val gameName = when (gameRaw) {
+            "poker" -> "Poker"
+            "ludo" -> "Ludo"
+            "chess" -> "Chess"
+            else -> gameRaw.replaceFirstChar { it.uppercase() }.ifBlank { "Game" }
+        }
+        val groupId = data["group_id"]?.takeIf { it.isNotBlank() }
+        val peerUserId = data["peer_user_id"]?.takeIf { it.isNotBlank() }
+            ?: data["from_user_id"]?.takeIf { it.isNotBlank() }
+        val group = groupId?.let { runCatching { container.db.getGroup(it) }.getOrNull() }
+        val contact = peerUserId?.let { runCatching { container.db.getContact(it) }.getOrNull() }
+        val title = group?.name ?: contact?.bestName ?: "Piccio $gameName"
+        val convId = groupId?.let { "group:$it" } ?: peerUserId?.let { "dm:$it" }
+        container.notifications.showMessageNotification(
+            title = title,
+            body = "It's your turn in $gameName!",
+            conversationId = convId,
+        )
     }
 
     private suspend fun handleChessInviteWakeup(
@@ -195,9 +221,8 @@ class PiccioMessagingService : FirebaseMessagingService() {
 
         suspend fun attemptWithToken(token: String): Boolean {
             val done = CompletableDeferred<Boolean>()
-            val encoded = URLEncoder.encode(token, "UTF-8")
             val req = Request.Builder()
-                .url("${AppConfig.WS_BASE_URL}?token=$encoded&background=true")
+                .url("${AppConfig.WS_BASE_URL}?background=true")
                 .header("Authorization", "Bearer $token")
                 .build()
 

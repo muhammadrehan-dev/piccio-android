@@ -95,6 +95,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -345,6 +346,9 @@ fun ChatScreen(
     val friendIds by container.socialRepo.friendIds.collectAsState()
     val incomingRequests by container.socialRepo.incomingRequests.collectAsState()
     val outgoingRequests by container.socialRepo.outgoingRequests.collectAsState()
+    val changedIdentityUserIds by container.chatEngine.identityChangedUserIds.collectAsState()
+    val peerIdentityChanged = !isGroup && peerUserId != null && peerUserId in changedIdentityUserIds
+    var showIdentityChangeDialog by remember { mutableStateOf(false) }
 
     val isPeerBlocked = !isGroup && peerUserId != null && peerUserId in blockedIds
     val activeRestriction = restrictionsMap[conversationId]
@@ -1113,12 +1117,19 @@ fun ChatScreen(
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             } else if (isGroup) {
-                                Icon(
-                                    Icons.Rounded.Groups,
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.86f),
-                                    modifier = Modifier.size(21.dp),
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(groupAvatarBrush(groupId ?: liveTitle)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = groupInitials(liveTitle),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                    )
+                                }
                             } else {
                                 Text(
                                     text = title.firstOrNull()?.uppercase() ?: "?",
@@ -1235,6 +1246,39 @@ fun ChatScreen(
                 },
                 onOpenSheet = { showMusicJamSheet = true },
             )
+        }
+
+        // Safety Number Changed Warning Banner (when a peer's Signal identity key changed)
+        if (peerIdentityChanged && peerUserId != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF332018))
+                    .clickable { showIdentityChangeDialog = true }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = "Safety number changed",
+                    tint = Color(0xFFFFB74D),
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "$liveTitle's safety number changed. Tap to verify.",
+                    color = Color(0xFFFFE0B2),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "Verify",
+                    color = Color(0xFFFFB74D),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
 
         // Active Multiplayer Game Banner for this chat
@@ -1628,48 +1672,43 @@ fun ChatScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(Color(0xFF141820))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(3.dp)
-                                .height(32.dp)
+                                .width(2.5.dp)
+                                .height(24.dp)
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(Color(0xFF7CEEFF)),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Reply,
-                            contentDescription = null,
-                            tint = Color(0xFF7CEEFF),
-                            modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Replying to $replyAuthor",
                                 color = Color(0xFF7CEEFF),
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = activeReply.previewText.ifBlank { "Message" },
                                 color = ChatUiPalette.SecondaryText,
-                                fontSize = 12.5.sp,
+                                fontSize = 11.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                         IconButton(
                             onClick = { replyingToMessage = null },
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(26.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Cancel Reply",
                                 tint = ChatUiPalette.SecondaryText,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                     }
@@ -2357,6 +2396,50 @@ fun ChatScreen(
                 }
             }
         }
+    }
+
+    if (showIdentityChangeDialog && peerUserId != null) {
+        androidx.compose.material3.AlertDialog(
+            containerColor = Color(0xFF161A22),
+            onDismissRequest = { showIdentityChangeDialog = false },
+            title = {
+                Text(
+                    "Safety Number Changed",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    "$liveTitle's encryption identity key changed (for example after reinstalling Piccio or switching devices). " +
+                        "Verify their 60-digit safety number before continuing to ensure no man-in-the-middle attack.",
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp,
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        showIdentityChangeDialog = false
+                        container.chatEngine.trustNewIdentityKey(peerUserId)
+                        onShowMessage("Trusted new identity key for $liveTitle")
+                    },
+                ) {
+                    Text("Trust New Key", color = ChatUiPalette.IosBlue, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        showIdentityChangeDialog = false
+                        onOpenSafetyNumber(peerUserId)
+                    },
+                ) {
+                    Text("Verify Number", color = Color(0xFFFFB74D))
+                }
+            },
+        )
     }
 
     selectedActionMessage?.let { targetMsg ->
@@ -3239,38 +3322,40 @@ private fun LightMessageBubble(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(
-                            start = if (isImageMsg) 6.dp else 0.dp,
-                            end = if (isImageMsg) 6.dp else 0.dp,
-                            bottom = 5.dp,
+                            start = if (isImageMsg) 5.dp else 0.dp,
+                            end = if (isImageMsg) 5.dp else 0.dp,
+                            bottom = 3.dp,
                         )
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.Black.copy(alpha = 0.24f))
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.22f))
                         .clickable { onTapReplyQuote(reply.messageId) }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 7.dp, vertical = 3.5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(3.dp)
-                            .height(28.dp)
+                            .width(2.5.dp)
+                            .height(22.dp)
                             .clip(RoundedCornerShape(2.dp))
                             .background(if (isOut) Color(0xFF7CEEFF) else ChatUiPalette.IosBlue),
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = resolveReplySender(reply.senderUserId),
                             color = if (isOut) Color(0xFF7CEEFF) else ChatUiPalette.IosBlue,
-                            fontSize = 11.5.sp,
+                            fontSize = 10.5.sp,
+                            lineHeight = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = reply.preview,
-                            color = Color.White.copy(alpha = 0.80f),
-                            fontSize = 12.5.sp,
-                            maxLines = 2,
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontSize = 11.5.sp,
+                            lineHeight = 13.sp,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }

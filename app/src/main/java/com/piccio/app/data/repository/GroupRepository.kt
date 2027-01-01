@@ -62,11 +62,17 @@ class GroupRepository(
                 if (type == "group.updated") {
                     val gId = frame["group_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: return@collect
                     val convId = ChatMessage.groupConversationId(gId)
+                    val previousMemberIds = runCatching { db.getGroupMembers(gId).map { it.userId }.toSet() }
+                        .getOrDefault(emptySet())
                     runCatching { fetchGroupDetail(gId) }
                         .onSuccess { detail ->
                             val myId = chatEngine.currentUserId
-                            if (!myId.isNullOrBlank() && detail.members.none { it.userId == myId }) {
+                            val newMemberIds = detail.members.map { it.userId }.toSet()
+                            if (!myId.isNullOrBlank() && myId !in newMemberIds) {
                                 chatEngine.setRestriction(convId, ChatRestriction.NOT_GROUP_MEMBER)
+                            } else if (previousMemberIds.isNotEmpty() && previousMemberIds.any { it !in newMemberIds }) {
+                                // A member left or was removed -> rotate ALL group sender keys + SFrame group call key
+                                runCatching { chatEngine.rotateAndDistributeGroupKeys(gId) }
                             }
                         }
                         .onFailure { err ->

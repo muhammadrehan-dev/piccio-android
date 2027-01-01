@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridOn
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,9 +55,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -216,6 +220,53 @@ private fun ActivityTileRow(
 }
 
 /**
+ * Compact live countdown pill rendered from server `turn_deadline_ms` on Poker & Ludo turns.
+ */
+@Composable
+fun TurnTimerBadge(
+    deadlineMs: Long?,
+    modifier: Modifier = Modifier,
+) {
+    if (deadlineMs == null || deadlineMs <= 0L) return
+    var nowMs by remember(deadlineMs) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(deadlineMs) {
+        while (System.currentTimeMillis() < deadlineMs) {
+            delay(500L)
+            nowMs = System.currentTimeMillis()
+        }
+        nowMs = System.currentTimeMillis()
+    }
+    val remainingSec = ((deadlineMs - nowMs).coerceAtLeast(0L) / 1000L).toInt()
+    val tint = when {
+        remainingSec <= 5 -> PiccioColors.Danger
+        remainingSec <= 10 -> Color(0xFFFFD60A)
+        else -> Color(0xFF7CEEFF)
+    }
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(tint.copy(alpha = 0.16f))
+            .border(0.7.dp, tint.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Timer,
+            contentDescription = "Turn timer",
+            tint = tint,
+            modifier = Modifier.size(11.dp),
+        )
+        Text(
+            text = "${remainingSec}s",
+            color = tint,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+/**
  * Shared Drop-In LiveKit Voice Bar + Simple In-Game Chat used inside Poker, Chess, and Ludo screens.
  */
 @Composable
@@ -229,11 +280,13 @@ fun InGameVoiceAndChatBar(
 ) {
     val voiceMap by container.gameEngine.voiceParticipants.collectAsState()
     val activeVoiceConvId by container.gameEngine.activeVoiceConvId.collectAsState()
+    val isVoiceConnecting by container.gameEngine.isVoiceConnecting.collectAsState()
     val isMuted by container.gameEngine.isVoiceMuted.collectAsState()
     val chatsMap by container.gameEngine.gameChats.collectAsState()
 
     val participants = voiceMap[conversationId].orEmpty()
     val inVoiceHere = activeVoiceConvId == conversationId
+    val connectingHere = inVoiceHere && isVoiceConnecting
     val messages = chatsMap["$conversationId::${gameKind.wireName}"].orEmpty()
 
     var showChatOverlay by remember { mutableStateOf(false) }
@@ -282,9 +335,12 @@ fun InGameVoiceAndChatBar(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = if (inVoiceHere) "Leave Voice (${participants.size})"
-                    else if (participants.isNotEmpty()) "Join Voice (${participants.size})"
-                    else "Drop-in Voice",
+                    text = when {
+                        connectingHere -> "Connecting…"
+                        inVoiceHere -> "In Voice (${participants.size})"
+                        participants.isNotEmpty() -> "Join Voice (${participants.size})"
+                        else -> "Drop-in Voice"
+                    },
                     color = Color.White,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -293,18 +349,37 @@ fun InGameVoiceAndChatBar(
 
             if (inVoiceHere) {
                 Spacer(Modifier.width(6.dp))
+                if (!connectingHere) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(if (isMuted) PiccioColors.Danger.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.10f))
+                            .clickable { container.gameEngine.toggleVoiceMute() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                            contentDescription = "Mute",
+                            tint = if (isMuted) PiccioColors.Danger else Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
+                // Always-visible red Hang Up button (works even while still connecting!)
                 Box(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(if (isMuted) PiccioColors.Danger.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.10f))
-                        .clickable { container.gameEngine.toggleVoiceMute() },
+                        .background(PiccioColors.Danger)
+                        .clickable { container.gameEngine.leaveVoiceChat(peerUserId, groupId) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = if (isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                        contentDescription = "Mute",
-                        tint = if (isMuted) PiccioColors.Danger else Color.White,
+                        imageVector = Icons.Rounded.CallEnd,
+                        contentDescription = "Hang Up Voice",
+                        tint = Color.White,
                         modifier = Modifier.size(16.dp),
                     )
                 }

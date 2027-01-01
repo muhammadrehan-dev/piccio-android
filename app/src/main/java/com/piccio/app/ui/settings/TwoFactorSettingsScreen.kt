@@ -88,6 +88,8 @@ fun TwoFactorSettingsScreen(
     var showDisableDialog by remember { mutableStateOf(false) }
     var disablePassword by remember { mutableStateOf("") }
     var disableCode by remember { mutableStateOf("") }
+    var recoveryCodesToSave by remember { mutableStateOf<List<String>>(emptyList()) }
+    var recoveryCodesSavedChecked by remember { mutableStateOf(false) }
 
     fun reloadStatus() {
         scope.launch {
@@ -367,10 +369,12 @@ fun TwoFactorSettingsScreen(
                                         scope.launch {
                                             busy = true
                                             runCatching { container.authRepo.verifyTotp(verifyCode) }
-                                                .onSuccess {
+                                                .onSuccess { codes ->
                                                     totpEnabled = true
                                                     setupData = null
                                                     verifyCode = ""
+                                                    recoveryCodesSavedChecked = false
+                                                    recoveryCodesToSave = codes
                                                     onShowMessage("Two-Factor Authentication enabled")
                                                 }
                                                 .onFailure { onShowMessage("Invalid code: ${it.message}") }
@@ -391,6 +395,123 @@ fun TwoFactorSettingsScreen(
                 }
             }
         }
+    }
+
+    if (recoveryCodesToSave.isNotEmpty()) {
+        AlertDialog(
+            containerColor = PiccioColors.DarkCard,
+            onDismissRequest = {},
+            title = {
+                Text(
+                    "Save Recovery Codes",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Save these single-use backup codes in a safe place. They let you sign in if you lose access to your authenticator app.",
+                        color = PiccioColors.DarkTextSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF0E1117))
+                            .border(0.7.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        recoveryCodesToSave.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                pair.forEach { rc ->
+                                    Text(
+                                        text = rc,
+                                        color = Color(0xFF7CEEFF),
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f),
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .clickable {
+                                clipboard.setText(AnnotatedString(recoveryCodesToSave.joinToString("\n")))
+                                recoveryCodesSavedChecked = true
+                                onShowMessage("Recovery codes copied")
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = "Copy All",
+                            tint = PiccioColors.IosBlue,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = "Copy All Codes",
+                            color = PiccioColors.IosBlue,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { recoveryCodesSavedChecked = !recoveryCodesSavedChecked }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = if (recoveryCodesSavedChecked) Color(0xFF30D158) else PiccioColors.DarkTextSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "I have saved these codes safely",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = recoveryCodesSavedChecked,
+                    onClick = {
+                        recoveryCodesToSave = emptyList()
+                        recoveryCodesSavedChecked = false
+                    },
+                ) {
+                    Text(
+                        "Done",
+                        color = if (recoveryCodesSavedChecked) PiccioColors.IosBlue else PiccioColors.DarkTextSecondary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            },
+        )
     }
 
     if (showDisableDialog) {

@@ -107,9 +107,33 @@ fun PiccioEmojiPickerView(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
                 emojiGridColumns = 8
+                isNestedScrollingEnabled = true
                 setBackgroundColor(AndroidColor.parseColor("#0E1014"))
                 setOnEmojiPickedListener { item ->
                     onEmojiSelected(item.emoji)
+                }
+                // Prevent parent ModalBottomSheet / Compose scrollable containers from stealing vertical scroll
+                post {
+                    fun enableScrollDeep(v: android.view.View) {
+                        if (v is android.view.ViewGroup) {
+                            v.isNestedScrollingEnabled = true
+                            v.setOnTouchListener { view, event ->
+                                when (event.actionMasked) {
+                                    android.view.MotionEvent.ACTION_DOWN,
+                                    android.view.MotionEvent.ACTION_MOVE,
+                                    -> view.parent?.requestDisallowInterceptTouchEvent(true)
+                                    android.view.MotionEvent.ACTION_UP,
+                                    android.view.MotionEvent.ACTION_CANCEL,
+                                    -> view.parent?.requestDisallowInterceptTouchEvent(false)
+                                }
+                                false
+                            }
+                            for (i in 0 until v.childCount) {
+                                enableScrollDeep(v.getChildAt(i))
+                            }
+                        }
+                    }
+                    enableScrollDeep(this)
                 }
             }
         },

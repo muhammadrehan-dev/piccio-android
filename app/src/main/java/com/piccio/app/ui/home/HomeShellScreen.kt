@@ -212,6 +212,7 @@ fun HomeShellScreen(
                         onOpenFriends = onOpenFriends,
                         onOpenAbout = onOpenAbout,
                         onOpenSafetyNumbers = { onOpenSafetyNumbers(null) },
+                        bottomBarClearance = if (jamState.active && jamState.track != null) 196.dp else 124.dp,
                     )
                 }
             }

@@ -2,6 +2,7 @@ package com.piccio.app.core.notifications
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -9,6 +10,8 @@ import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.media.ToneGenerator
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -33,6 +36,18 @@ class CallAudioController(context: Context) {
 
     private val proximityLock = Any()
     private var proximityWakeLock: PowerManager.WakeLock? = null
+
+    @Volatile
+    private var preferredSpeakerOn = false
+
+    @Volatile
+    private var inCallRoutingActive = false
+
+    @Volatile
+    private var bluetoothScoStarted = false
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var audioDeviceCallback: AudioDeviceCallback? = null
 
     private val toneLock = Any()
     private var incomingRingPlayer: MediaPlayer? = null
@@ -133,40 +148,139 @@ class CallAudioController(context: Context) {
     fun configureForCall(speakerOn: Boolean) {
         stopTones()
         requestAudioFocus()
+        inCallRoutingActive = true
+        preferredSpeakerOn = speakerOn
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-        setSpeakerphone(speakerOn)
+        registerDeviceCallbackOnce()
+        applyAudioRoute(speakerOn = speakerOn, preferExternal = true)
     }
 
     @Suppress("DEPRECATION")
     fun setSpeakerphone(enabled: Boolean) {
+        preferredSpeakerOn = enabled
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+        applyAudioRoute(speakerOn = enabled, preferExternal = false)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun findConnectedBluetoothOrWiredDevice(): AudioDeviceInfo? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val devices = audioManager.availableCommunicationDevices
-            if (enabled) {
-                val speaker = devices.firstOrNull {
-                    it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-                }
-                if (speaker != null) {
-                    audioManager.setCommunicationDevice(speaker)
-                }
+            return devices.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            } ?: devices.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+            }
+        }
+        val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        return outputs.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+        } ?: outputs.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun hasExternalHeadsetConnected(): Boolean = findConnectedBluetoothOrWiredDevice() != null
+
+    @Suppress("DEPRECATION")
+    private fun applyAudioRoute(speakerOn: Boolean, preferExternal: Boolean) {
+        val external = findConnectedBluetoothOrWiredDevice()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val devices = audioManager.availableCommunicationDevices
+            val target = when {
+                // When starting a call/voice chat, ALWAYS prefer Bluetooth or wired headset if connected
+                preferExternal && external != null -> external
+                // When user explicitly toggles speaker ON, route to built-in speaker
+                speakerOn -> devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                // Otherwise prefer external headset over built-in earpiece
+                external != null -> external
+                else -> devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+            }
+            if (target != null) {
+                runCatching { audioManager.setCommunicationDevice(target) }
+                audioManager.isSpeakerphoneOn = (target.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
             } else {
-                val preferred = devices.firstOrNull {
-                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                        it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                        it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-                } ?: devices.firstOrNull {
-                    it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                runCatching { audioManager.clearCommunicationDevice() }
+                audioManager.isSpeakerphoneOn = speakerOn && external == null
+            }
+        } else {
+            // Android 7-11 legacy routing: Bluetooth SCO > Wired headset > Speaker > Earpiece
+            val isBt = external != null && (
+                external.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    external.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                )
+            val isWired = external != null && !isBt
+            if ((preferExternal || !speakerOn) && isBt) {
+                audioManager.isSpeakerphoneOn = false
+                runCatching {
+                    audioManager.startBluetoothSco()
+                    audioManager.isBluetoothScoOn = true
+                    bluetoothScoStarted = true
                 }
-                if (preferred != null) {
-                    audioManager.setCommunicationDevice(preferred)
-                } else {
-                    audioManager.clearCommunicationDevice()
+            } else if ((preferExternal || !speakerOn) && isWired) {
+                stopBluetoothScoIfNeeded()
+                audioManager.isSpeakerphoneOn = false
+            } else {
+                stopBluetoothScoIfNeeded()
+                audioManager.isSpeakerphoneOn = speakerOn
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun stopBluetoothScoIfNeeded() {
+        if (bluetoothScoStarted || audioManager.isBluetoothScoOn) {
+            runCatching {
+                audioManager.isBluetoothScoOn = false
+                audioManager.stopBluetoothSco()
+            }
+            bluetoothScoStarted = false
+        }
+    }
+
+    private fun registerDeviceCallbackOnce() {
+        if (audioDeviceCallback != null) return
+        val cb = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                if (!inCallRoutingActive) return
+                val hasNewHeadset = addedDevices?.any { d ->
+                    d.isSink && (
+                        d.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                            d.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                            d.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                            d.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                            d.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                            d.type == AudioDeviceInfo.TYPE_USB_HEADSET
+                        )
+                } == true
+                if (hasNewHeadset) {
+                    applyAudioRoute(speakerOn = false, preferExternal = true)
+                }
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                if (!inCallRoutingActive) return
+                if (!hasExternalHeadsetConnected()) {
+                    applyAudioRoute(speakerOn = preferredSpeakerOn, preferExternal = false)
                 }
             }
         }
-        audioManager.isSpeakerphoneOn = enabled
+        audioDeviceCallback = cb
+        runCatching { audioManager.registerAudioDeviceCallback(cb, mainHandler) }
+    }
+
+    private fun unregisterDeviceCallback() {
+        audioDeviceCallback?.let { cb ->
+            runCatching { audioManager.unregisterAudioDeviceCallback(cb) }
+        }
+        audioDeviceCallback = null
     }
 
     /**
@@ -205,8 +319,11 @@ class CallAudioController(context: Context) {
 
     @Suppress("DEPRECATION")
     fun resetAudio() {
+        inCallRoutingActive = false
+        unregisterDeviceCallback()
         updateProximityScreenOff(false)
         stopTones()
+        stopBluetoothScoIfNeeded()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching { audioManager.clearCommunicationDevice() }
         }

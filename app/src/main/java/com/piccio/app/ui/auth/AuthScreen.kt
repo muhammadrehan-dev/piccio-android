@@ -83,7 +83,7 @@ import com.piccio.app.ui.theme.glassSurface
 @Composable
 fun AuthScreen(
     authState: AuthUiState,
-    onLogin: (username: String, password: String, totpCode: String?) -> Unit,
+    onLogin: (username: String, password: String, totpCode: String?, recoveryCode: String?) -> Unit,
     onCancelTotp: () -> Unit,
     onRegister: (username: String, displayName: String, password: String) -> Unit,
 ) {
@@ -253,7 +253,7 @@ private fun WelcomeStep(
 private fun CredentialsStep(
     authState: AuthUiState,
     onBack: () -> Unit,
-    onLogin: (username: String, password: String, totpCode: String?) -> Unit,
+    onLogin: (username: String, password: String, totpCode: String?, recoveryCode: String?) -> Unit,
     onCancelTotp: () -> Unit,
     onRegister: (username: String, displayName: String, password: String) -> Unit,
 ) {
@@ -282,7 +282,7 @@ private fun CredentialsStep(
         if (isRegister) {
             onRegister(username, displayName, password)
         } else {
-            onLogin(username, password, null)
+            onLogin(username, password, null, null)
         }
     }
 
@@ -294,7 +294,12 @@ private fun CredentialsStep(
             onCodeChange = { totpCode = it },
             onVerify = { submitted ->
                 if (submitted.length == 6 && !authState.isLoading) {
-                    onLogin(username, password, submitted)
+                    onLogin(username, password, submitted, null)
+                }
+            },
+            onVerifyRecoveryCode = { recovery ->
+                if (recovery.isNotBlank() && !authState.isLoading) {
+                    onLogin(username, password, null, recovery.trim())
                 }
             },
             onCancel = {

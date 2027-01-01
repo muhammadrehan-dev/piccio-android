@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -138,6 +139,18 @@ fun ChessGameDialog(
         } else if (!peerUserId.isNullOrBlank()) {
             val contact = runCatching { container.db.getContact(peerUserId) }.getOrNull()
             if (contact != null) peerDisplayName = contact.bestName.ifBlank { contact.username }
+        }
+    }
+
+    // Automatically stop drop-in voice when leaving online Chess
+    DisposableEffect(conversationId, mode) {
+        onDispose {
+            if (mode == ChessPlayMode.ONLINE &&
+                conversationId != null &&
+                container.gameEngine.activeVoiceConvId.value == conversationId
+            ) {
+                container.gameEngine.leaveVoiceChat(peerUserId, groupId)
+            }
         }
     }
 

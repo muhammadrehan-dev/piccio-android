@@ -81,6 +81,8 @@ import com.piccio.app.data.model.GroupMember
 import com.piccio.app.data.repository.ChatRestriction
 import com.piccio.app.ui.chats.FullScreenPhotoViewer
 import com.piccio.app.ui.chats.UserSearchScreen
+import com.piccio.app.ui.chats.groupAvatarBrush
+import com.piccio.app.ui.chats.groupInitials
 import com.piccio.app.ui.theme.GlassAmbientBackground
 import com.piccio.app.ui.theme.PiccioColors
 import com.piccio.app.ui.theme.glassSurface
@@ -415,12 +417,19 @@ fun GroupInfoScreen(
                                                     modifier = Modifier.fillMaxSize(),
                                                 )
                                             } else {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Groups,
-                                                    contentDescription = null,
-                                                    tint = PiccioColors.IosBlue,
-                                                    modifier = Modifier.size(46.dp),
-                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(groupAvatarBrush(d.group.id)),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        text = groupInitials(d.group.name),
+                                                        color = Color.White,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 32.sp,
+                                                    )
+                                                }
                                             }
                                             if (uploadingAvatar) {
                                                 Box(

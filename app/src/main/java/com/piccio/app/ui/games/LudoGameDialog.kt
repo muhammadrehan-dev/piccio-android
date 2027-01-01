@@ -37,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -112,6 +113,15 @@ fun LudoGameDialog(
 
     LaunchedEffect(peerUserId, groupId) {
         container.gameEngine.ludoSync(peerUserId, groupId)
+    }
+
+    // Always leave/stop drop-in voice when leaving the Ludo screen
+    DisposableEffect(conversationId) {
+        onDispose {
+            if (container.gameEngine.activeVoiceConvId.value == conversationId) {
+                container.gameEngine.leaveVoiceChat(peerUserId, groupId)
+            }
+        }
     }
 
     val myPlayer = game?.players?.firstOrNull { it.userId == myId }
@@ -192,6 +202,10 @@ fun LudoGameDialog(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                if (game != null && game.phase == "playing" && game.turnDeadlineMs != null) {
+                    TurnTimerBadge(deadlineMs = game.turnDeadlineMs)
+                    Spacer(Modifier.width(6.dp))
+                }
                 if (game != null && (game.phase == "waiting" || game.phase == "playing")) {
                     Box(
                         modifier = Modifier
@@ -257,6 +271,13 @@ fun LudoGameDialog(
                                     color = Color.White.copy(alpha = 0.55f),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
+                                )
+                            } else if (game.phase == "waiting") {
+                                Text(
+                                    text = if (p.ready) "Ready" else "Wait",
+                                    color = if (p.ready) Color(0xFF30D158) else Color(0xFFFFD60A),
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
                                 )
                             }
                         }
@@ -379,16 +400,25 @@ fun LudoGameDialog(
                                     container.gameEngine.ludoJoin(peerUserId, groupId, color = joinColor)
                                 }
                             }
-                            if (myPlayer != null && game.players.size >= 2) {
-                                LudoActionBtn("Start Match", PiccioColors.IosBlue, Modifier.weight(1f)) {
-                                    container.gameEngine.ludoStart(peerUserId, groupId)
+                            if (myPlayer != null) {
+                                val allReady = game.players.size >= 2 && game.players.all { it.ready }
+                                LudoActionBtn(
+                                    label = if (myPlayer.ready) "Unready" else "Ready",
+                                    color = if (myPlayer.ready) Color(0xFF28A745) else Color(0xFF263042),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    container.gameEngine.ludoReady(peerUserId, groupId, !myPlayer.ready)
                                 }
-                            } else if (myPlayer != null) {
-                                Text(
-                                    text = "Joined as ${myPlayer.color.replaceFirstChar { it.uppercase() }} • Waiting for another player…",
-                                    color = Color(0xFF9EA6B4),
-                                    fontSize = 11.5.sp,
-                                )
+                                if (game.players.size >= 2) {
+                                    LudoActionBtn(
+                                        label = "Start Match",
+                                        color = if (allReady) PiccioColors.IosBlue else Color(0xFF1D2433),
+                                        enabled = allReady,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        container.gameEngine.ludoStart(peerUserId, groupId)
+                                    }
+                                }
                             }
                         }
                     }
