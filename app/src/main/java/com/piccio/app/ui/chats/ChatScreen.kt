@@ -212,30 +212,31 @@ import java.util.Date
 import java.util.Locale
 
 private object ChatUiPalette {
-    val HeaderBg = Color(0xFF0E1014)
-    val HeaderDivider = Color(0xFF1E222A)
+    val HeaderBg = Color(0xFF0E1116)
+    val HeaderDivider = Color(0xFF1A1E26)
     val IosBlue = Color(0xFF0A84FF)
     val LinkBlue = Color(0xFF7CC0FF)
-    val WallpaperBg = Color(0xFF050608)
-    val WallpaperDoodle = Color(0xFF171C24)
-    val DatePillBg = Color(0xFF171A21)
-    val DatePillText = Color(0xFFB5BCC9)
-    val E2eePillBg = Color(0xFF141821)
-    val E2eeLockTint = Color(0xFF0A84FF)
-    val IncomingBubble = Color(0xFF1E2128)
-    val OutgoingBubble = Color(0xFF0A7D8F)
-    val PrimaryText = Color(0xFFFFFFFF)
-    val SecondaryText = Color(0xFF8E95A3)
-    val TimeText = Color(0xFF8E95A3)
-    val OutgoingTimeText = Color(0x99FFFFFF)
-    val ReadBlueTick = Color(0xFF69F0AE) // luminous mint-teal: sharp contrast on #0A7D8F outgoing bubble
-    val HeaderActionIcon = Color(0xFFEBEBF5)
-    val ComposerBg = Color(0xFF0E1014)
-    val InputFill = Color(0xFF1C1F26)
-    val InputBorder = Color(0xFF2D323D)
+    val WallpaperBg = Color(0xFF080A0D)
+    val WallpaperDoodle = Color(0xFF12161E)
+    val DatePillBg = Color(0xFF151820)
+    val DatePillText = Color(0xFFA6AEBC)
+    val E2eePillBg = Color(0xFF131720)
+    val E2eeLockTint = Color(0xFF7BA6C9)
+    val IncomingBubble = Color(0xFF1B1E25)
+    val OutgoingBubble = Color(0xFF153844) // calm deep midnight-teal (easy on OLED eyes, crisp contrast)
+    val SendButtonBg = Color(0xFF1E4F5E)
+    val PrimaryText = Color(0xFFECEFF4)
+    val SecondaryText = Color(0xFF8C94A3)
+    val TimeText = Color(0xFF858D9B)
+    val OutgoingTimeText = Color(0x94DCE8EE)
+    val ReadBlueTick = Color(0xFF5EEAD4) // calm luminous sea-teal on deep #153844 outgoing bubble
+    val HeaderActionIcon = Color(0xFFD6DBE4)
+    val ComposerBg = Color(0xFF0E1116)
+    val InputFill = Color(0xFF171A21)
+    val InputBorder = Color(0xFF252A34)
     val SheetBg = Color(0xFF14171E)
     val Danger = Color(0xFFFF453A)
-    val AvatarTint = Color(0xFF20242C)
+    val AvatarTint = Color(0xFF1F232B)
 }
 
 private enum class VoiceRecMode {
@@ -1972,14 +1973,14 @@ fun ChatScreen(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White)
+                                        .background(ChatUiPalette.SendButtonBg)
                                         .clickable { sendVoiceRecording() },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Rounded.Send,
                                         contentDescription = "Send Voice Note",
-                                        tint = Color(0xFF0A0C10),
+                                        tint = ChatUiPalette.PrimaryText,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -2078,14 +2079,14 @@ fun ChatScreen(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White)
+                                        .background(ChatUiPalette.SendButtonBg)
                                         .clickable { sendVoiceRecording() },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Rounded.Send,
                                         contentDescription = "Send Voice Note",
-                                        tint = Color(0xFF0A0C10),
+                                        tint = ChatUiPalette.PrimaryText,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -2252,7 +2253,7 @@ fun ChatScreen(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White)
+                                        .background(ChatUiPalette.SendButtonBg)
                                         .clickable {
                                             val textToSend = inputText.trim()
                                             val editTarget = editingMessage
@@ -2293,7 +2294,7 @@ fun ChatScreen(
                                     Icon(
                                         imageVector = if (isEditingNow) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.Send,
                                         contentDescription = if (isEditingNow) "Save Edit" else "Send",
-                                        tint = Color(0xFF0A0C10),
+                                        tint = ChatUiPalette.PrimaryText,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
@@ -2334,7 +2335,7 @@ fun ChatScreen(
                                             scaleY = micScale
                                         }
                                         .clip(CircleShape)
-                                        .background(if (isHolding) Color.White else Color.Transparent)
+                                        .background(if (isHolding) ChatUiPalette.SendButtonBg else Color.Transparent)
                                         .pointerInput(Unit) {
                                             awaitEachGesture {
                                                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -2400,7 +2401,7 @@ fun ChatScreen(
                                     Icon(
                                         imageVector = if (isHolding) Icons.Rounded.Mic else Icons.Outlined.Mic,
                                         contentDescription = "Record Voice Message",
-                                        tint = if (isHolding) Color(0xFF0A0C10) else ChatUiPalette.HeaderActionIcon,
+                                        tint = if (isHolding) ChatUiPalette.PrimaryText else ChatUiPalette.HeaderActionIcon,
                                         modifier = Modifier.size(if (isHolding) 21.dp else 24.dp),
                                     )
                                 }
@@ -3368,9 +3369,9 @@ private fun LightMessageBubble(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(3.5.dp)
+                            .width(3.dp)
                             .fillMaxHeight()
-                            .background(if (isOut) Color(0xFF7CEEFF) else ChatUiPalette.IosBlue),
+                            .background(if (isOut) ChatUiPalette.ReadBlueTick else Color(0xFF7FA6C4)),
                     )
                     Column(
                         modifier = Modifier
@@ -3379,7 +3380,7 @@ private fun LightMessageBubble(
                     ) {
                         Text(
                             text = resolveReplySender(reply.senderUserId),
-                            color = if (isOut) Color(0xFF7CEEFF) else ChatUiPalette.IosBlue,
+                            color = if (isOut) ChatUiPalette.ReadBlueTick else Color(0xFF8FB8D8),
                             fontSize = 11.5.sp,
                             lineHeight = 14.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -3506,15 +3507,18 @@ private fun LightMessageBubble(
                         modifier = Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(Color.White)
+                            .background(
+                                if (isOut) Color.White.copy(alpha = 0.16f)
+                                else Color.White.copy(alpha = 0.12f),
+                            )
                             .clickable(onClick = onToggleVoice),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = if (isOut) Color(0xFF0C5261) else Color(0xFF14161B),
-                            modifier = Modifier.size(19.dp),
+                            tint = ChatUiPalette.PrimaryText,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
 
@@ -3549,11 +3553,11 @@ private fun LightMessageBubble(
                                 val barW = 1.8.dp.toPx()
                                 val gap = ((size.width - count * barW) / (count - 1).coerceAtLeast(1)).coerceAtLeast(1.2f)
                                 val cy = size.height / 2f
-                                val activeColor = Color.White
+                                val activeColor = ChatUiPalette.ReadBlueTick
                                 val idleColor = if (isOut) {
-                                    Color.White.copy(alpha = 0.42f)
-                                } else {
                                     Color.White.copy(alpha = 0.34f)
+                                } else {
+                                    Color.White.copy(alpha = 0.28f)
                                 }
                                 for (i in 0 until count) {
                                     val x = i * (barW + gap) + barW / 2f
@@ -3570,8 +3574,8 @@ private fun LightMessageBubble(
                                     val thumbX = (playProgress.coerceIn(0f, 1f) * size.width)
                                         .coerceIn(3.5.dp.toPx(), size.width - 3.5.dp.toPx())
                                     drawCircle(
-                                        color = Color.White,
-                                        radius = 3.6.dp.toPx(),
+                                        color = ChatUiPalette.PrimaryText,
+                                        radius = 3.4.dp.toPx(),
                                         center = Offset(thumbX, cy),
                                     )
                                 }

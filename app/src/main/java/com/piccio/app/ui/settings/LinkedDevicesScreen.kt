@@ -2,7 +2,6 @@ package com.piccio.app.ui.settings
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,6 +29,7 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -49,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.journeyapps.barcodescanner.ScanContract
@@ -58,6 +58,18 @@ import com.piccio.app.data.model.LinkedDevice
 import com.piccio.app.ui.theme.GlassAmbientBackground
 import com.piccio.app.ui.theme.PiccioColors
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.time.Instant
+import java.util.Date
+import java.util.Locale
+
+private fun formatDeviceLastSeen(raw: String?): String {
+    if (raw.isNullOrBlank()) return "Active"
+    return runCatching {
+        val ms = Instant.parse(raw).toEpochMilli()
+        SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(ms))
+    }.getOrDefault(raw.substringBefore('T'))
+}
 
 @Composable
 fun LinkedDevicesScreen(
@@ -115,92 +127,88 @@ fun LinkedDevicesScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            // Minimal iOS Header
-            Row(
+            // Minimal iOS Top Bar
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
                     .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
                     modifier = Modifier
+                        .align(Alignment.CenterStart)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable(onClick = onBack)
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                        .padding(horizontal = 2.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                         contentDescription = "Back",
-                        tint = PiccioColors.IosBlue,
+                        tint = PiccioColors.SoftActionIcon,
                         modifier = Modifier.size(30.dp),
                     )
-                    Text("Settings", color = PiccioColors.IosBlue, fontSize = 16.sp)
                 }
-                Spacer(Modifier.weight(1f))
                 Text(
                     text = "Linked Devices",
-                    color = Color.White,
+                    color = Color(0xFFECEFF4),
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.Center),
                 )
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.width(76.dp))
             }
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // Piccio Web QR Login Card
+                // Minimal Borderless Link Piccio Web Card
                 item(key = "web_qr_card") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color(0xFF14171D))
-                            .border(0.6.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
-                            .padding(18.dp),
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF14161B))
+                            .padding(horizontal = 18.dp, vertical = 18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(58.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(PiccioColors.IosBlue.copy(alpha = 0.16f)),
+                                .background(Color(0xFF222630)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.QrCodeScanner,
                                 contentDescription = null,
-                                tint = PiccioColors.IosBlue,
-                                modifier = Modifier.size(30.dp),
+                                tint = PiccioColors.SoftActionIcon,
+                                modifier = Modifier.size(24.dp),
                             )
                         }
                         Spacer(Modifier.height(10.dp))
                         Text(
                             text = "Link Piccio Web",
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFECEFF4),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
                         )
-                        Spacer(Modifier.height(5.dp))
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Open web.piccio.muhammadrehan-dev.me on your computer and scan the QR code for Web Calls & Screen Sharing without logging out this phone.",
+                            text = "Open web.piccio.muhammadrehan-dev.me on your computer and scan the QR code without logging out this phone.",
                             color = PiccioColors.DarkTextSecondary,
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
                             textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(14.dp))
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(PiccioColors.IosBlue)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF1E4F5E))
                                 .clickable(enabled = !approving) {
                                     val opts = ScanOptions().apply {
                                         setDesiredBarcodeFormats(ScanOptions.QR_CODE)
@@ -214,8 +222,8 @@ fun LinkedDevicesScreen(
                         ) {
                             if (approving) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    color = Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                    color = Color(0xFFECEFF4),
                                     strokeWidth = 2.dp,
                                 )
                             } else {
@@ -223,144 +231,164 @@ fun LinkedDevicesScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.QrCodeScanner,
                                         contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp),
+                                        tint = Color(0xFFECEFF4),
+                                        modifier = Modifier.size(17.dp),
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
                                         text = "Scan QR Code",
-                                        color = Color.White,
-                                        fontSize = 15.5.sp,
+                                        color = Color(0xFFECEFF4),
+                                        fontSize = 14.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                 }
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = { showManualDialog = true }) {
-                            Text(
-                                text = "Or enter QR code manually",
-                                color = PiccioColors.IosBlue,
-                                fontSize = 13.5.sp,
-                            )
-                        }
-                    }
-                }
-
-                item(key = "devices_header") {
-                    Text(
-                        text = "ACTIVE SESSIONS",
-                        color = PiccioColors.DarkTextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.6.sp,
-                        modifier = Modifier.padding(start = 6.dp, top = 4.dp),
-                    )
-                }
-
-                when {
-                    loading -> item(key = "loading") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(color = PiccioColors.IosBlue, strokeWidth = 2.dp)
-                        }
-                    }
-
-                    error != null -> item(key = "err") {
+                        Spacer(Modifier.height(10.dp))
                         Text(
-                            text = error!!,
-                            color = PiccioColors.Danger,
-                            modifier = Modifier.padding(16.dp),
+                            text = "Enter QR code manually",
+                            color = PiccioColors.DarkTextSecondary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showManualDialog = true }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
+                }
 
-                    else -> items(devices, key = { it.id }) { d ->
-                        val isWeb = d.platform.equals("web", ignoreCase = true)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0xFF14171D))
-                                .border(0.6.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
+                // Active Sessions Section
+                item(key = "sessions_section") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "ACTIVE SESSIONS",
+                            color = PiccioColors.DarkTextSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.5.sp,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+
+                        when {
+                            loading -> Box(
                                 modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(
-                                        if (d.isCurrent || isWeb) PiccioColors.IosBlue.copy(alpha = 0.16f)
-                                        else Color.White.copy(alpha = 0.08f),
-                                    ),
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = when {
-                                        isWeb -> Icons.Rounded.Computer
-                                        d.platform.equals("android", true) -> Icons.Rounded.PhoneAndroid
-                                        else -> Icons.Rounded.DevicesOther
-                                    },
-                                    contentDescription = null,
-                                    tint = if (d.isCurrent || isWeb) PiccioColors.IosBlue else PiccioColors.DarkTextSecondary,
-                                    modifier = Modifier.size(21.dp),
+                                CircularProgressIndicator(
+                                    color = PiccioColors.SoftActionIcon,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(22.dp),
                                 )
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = d.deviceName,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 15.sp,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                    )
-                                    if (d.isCurrent) {
-                                        Spacer(Modifier.width(8.dp))
+
+                            error != null -> Text(
+                                text = error!!,
+                                color = PiccioColors.Danger,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                            )
+
+                            else -> Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF14161B)),
+                            ) {
+                                devices.forEachIndexed { idx, d ->
+                                    if (idx > 0) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = 58.dp),
+                                            thickness = 0.5.dp,
+                                            color = Color.White.copy(alpha = 0.07f),
+                                        )
+                                    }
+                                    val isWeb = d.platform.equals("web", ignoreCase = true)
+                                    val platformLabel = d.platform.replaceFirstChar { it.uppercase() }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
                                         Box(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(PiccioColors.IosBlue.copy(alpha = 0.22f))
-                                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                                                .size(34.dp)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(Color(0xFF222630)),
+                                            contentAlignment = Alignment.Center,
                                         ) {
-                                            Text(
-                                                text = "This phone",
-                                                fontSize = 11.sp,
-                                                color = PiccioColors.IosBlueLight,
-                                                fontWeight = FontWeight.SemiBold,
+                                            Icon(
+                                                imageVector = when {
+                                                    isWeb -> Icons.Rounded.Computer
+                                                    d.platform.equals("android", true) -> Icons.Rounded.PhoneAndroid
+                                                    else -> Icons.Rounded.DevicesOther
+                                                },
+                                                contentDescription = null,
+                                                tint = PiccioColors.SoftActionIcon,
+                                                modifier = Modifier.size(18.dp),
                                             )
                                         }
-                                    }
-                                }
-                                Text(
-                                    text = "${d.platform.uppercase()} • ${d.lastSeenAt ?: "Active"}",
-                                    fontSize = 12.sp,
-                                    color = PiccioColors.DarkTextSecondary,
-                                )
-                            }
-                            if (!d.isCurrent) {
-                                IconButton(
-                                    onClick = {
-                                        scope.launch {
-                                            runCatching { container.authRepo.revokeDevice(d.id) }
-                                                .onSuccess {
-                                                    onShowMessage("Revoked ${d.deviceName}")
-                                                    reload()
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    text = d.deviceName,
+                                                    color = Color(0xFFECEFF4),
+                                                    fontWeight = FontWeight.Medium,
+                                                    fontSize = 14.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                )
+                                                if (d.isCurrent) {
+                                                    Spacer(Modifier.width(7.dp))
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .background(Color.White.copy(alpha = 0.08f))
+                                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = "This phone",
+                                                            fontSize = 10.5.sp,
+                                                            color = PiccioColors.SoftActionIcon,
+                                                            fontWeight = FontWeight.Medium,
+                                                        )
+                                                    }
                                                 }
-                                                .onFailure { onShowMessage("Revoke failed: ${it.message}") }
+                                            }
+                                            Text(
+                                                text = "$platformLabel • ${formatDeviceLastSeen(d.lastSeenAt)}",
+                                                fontSize = 11.5.sp,
+                                                color = PiccioColors.DarkTextSecondary,
+                                            )
                                         }
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Revoke",
-                                        tint = PiccioColors.Danger,
-                                    )
+                                        if (!d.isCurrent) {
+                                            IconButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        runCatching { container.authRepo.revokeDevice(d.id) }
+                                                            .onSuccess {
+                                                                onShowMessage("Revoked ${d.deviceName}")
+                                                                reload()
+                                                            }
+                                                            .onFailure { onShowMessage("Revoke failed: ${it.message}") }
+                                                    }
+                                                },
+                                                modifier = Modifier.size(34.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Revoke",
+                                                    tint = PiccioColors.Danger,
+                                                    modifier = Modifier.size(19.dp),
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -378,31 +406,30 @@ fun LinkedDevicesScreen(
             title = {
                 Text(
                     "Link this browser?",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFECEFF4),
+                    fontWeight = FontWeight.SemiBold,
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "Only approve if you just scanned this QR code on web.piccio.muhammadrehan-dev.me.",
-                        color = Color.White.copy(alpha = 0.9f),
-                        fontSize = 14.sp,
-                        lineHeight = 19.sp,
+                        color = Color(0xFFD6DBE4),
+                        fontSize = 13.5.sp,
+                        lineHeight = 18.sp,
                     )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(PiccioColors.Danger.copy(alpha = 0.14f))
-                            .border(0.7.dp, PiccioColors.Danger.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .background(PiccioColors.Danger.copy(alpha = 0.12f))
                             .padding(10.dp),
                     ) {
                         Text(
                             "Security warning: Linking grants this browser access to your account and messages. Never scan a QR code sent by someone else.",
                             color = PiccioColors.Danger,
-                            fontSize = 12.5.sp,
-                            lineHeight = 17.sp,
+                            fontSize = 12.sp,
+                            lineHeight = 16.5.sp,
                         )
                     }
                 }
@@ -415,7 +442,7 @@ fun LinkedDevicesScreen(
                         approveScannedQr(rawQr)
                     },
                 ) {
-                    Text("Link Browser", color = PiccioColors.IosBlue, fontWeight = FontWeight.SemiBold)
+                    Text("Link Browser", color = Color(0xFF5EEAD4), fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -433,7 +460,7 @@ fun LinkedDevicesScreen(
         AlertDialog(
             containerColor = PiccioColors.DarkCard,
             onDismissRequest = { showManualDialog = false },
-            title = { Text("Link Piccio Web", color = Color.White, fontWeight = FontWeight.SemiBold) },
+            title = { Text("Link Piccio Web", color = Color(0xFFECEFF4), fontWeight = FontWeight.SemiBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -460,7 +487,7 @@ fun LinkedDevicesScreen(
                         pendingQrToApprove = tok
                     },
                 ) {
-                    Text("Approve", color = PiccioColors.IosBlue, fontWeight = FontWeight.SemiBold)
+                    Text("Continue", color = Color(0xFF5EEAD4), fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {

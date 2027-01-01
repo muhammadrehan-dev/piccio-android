@@ -2,6 +2,7 @@ package com.piccio.app.ui.chats
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -46,6 +48,7 @@ import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.VerifiedUser
 import com.piccio.app.ui.games.ChessGameDialog
 import com.piccio.app.ui.games.ChessPlayMode
 import com.piccio.app.ui.games.OfflineGamesHubSheet
@@ -178,24 +181,58 @@ fun ChatsListScreen(
                 DropdownMenu(
                     expanded = showMoreMenu,
                     onDismissRequest = { showMoreMenu = false },
-                    containerColor = PiccioColors.DarkCard,
+                    shape = RoundedCornerShape(14.dp),
+                    containerColor = Color(0xFA181B22),
+                    border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f)),
                 ) {
                     DropdownMenuItem(
-                        text = { Text("New Group", color = Color.White) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.GroupAdd,
+                                contentDescription = null,
+                                tint = PiccioColors.SoftActionIcon,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        text = { Text("New Group", color = Color(0xFFECEFF4), fontSize = 14.sp) },
                         onClick = {
                             showMoreMenu = false
                             onOpenCreateGroup()
                         },
                     )
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = Color.White.copy(alpha = 0.07f),
+                    )
                     DropdownMenuItem(
-                        text = { Text("Linked Devices", color = Color.White) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.Devices,
+                                contentDescription = null,
+                                tint = PiccioColors.SoftActionIcon,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        text = { Text("Linked Devices", color = Color(0xFFECEFF4), fontSize = 14.sp) },
                         onClick = {
                             showMoreMenu = false
                             onOpenLinkedDevices()
                         },
                     )
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = Color.White.copy(alpha = 0.07f),
+                    )
                     DropdownMenuItem(
-                        text = { Text("Verify Safety Numbers", color = Color.White) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.VerifiedUser,
+                                contentDescription = null,
+                                tint = PiccioColors.SoftActionIcon,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        text = { Text("Safety Numbers", color = Color(0xFFECEFF4), fontSize = 14.sp) },
                         onClick = {
                             showMoreMenu = false
                             onOpenSafetyNumbers()
@@ -723,12 +760,12 @@ fun groupInitials(name: String): String {
 
 fun groupAvatarBrush(seed: String): Brush {
     val palettes = listOf(
-        listOf(Color(0xFF0A84FF), Color(0xFF0055B8)),
-        listOf(Color(0xFF0D9488), Color(0xFF0A5C63)),
-        listOf(Color(0xFF6366F1), Color(0xFF4338CA)),
-        listOf(Color(0xFFD97706), Color(0xFF9A3412)),
-        listOf(Color(0xFFE11D48), Color(0xFF9F1239)),
-        listOf(Color(0xFF16A34A), Color(0xFF166534)),
+        listOf(Color(0xFF283848), Color(0xFF1A2530)),
+        listOf(Color(0xFF1E3B42), Color(0xFF13272D)),
+        listOf(Color(0xFF2E2D42), Color(0xFF1E1E2E)),
+        listOf(Color(0xFF3A3128), Color(0xFF251F19)),
+        listOf(Color(0xFF3A2831), Color(0xFF24191F)),
+        listOf(Color(0xFF233931), Color(0xFF162620)),
     )
     val idx = (seed.hashCode() and 0x7FFFFFFF) % palettes.size
     return Brush.linearGradient(palettes[idx])
