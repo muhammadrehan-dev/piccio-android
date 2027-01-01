@@ -414,7 +414,8 @@ class PiccioDatabase(
                                        ELSE m.text
                                    END
                                ELSE COALESCE(
-                                   NULLIF((SELECT ct.display_name FROM contacts ct WHERE ct.id = m.sender_user_id LIMIT 1), ''),
+                                   NULLIF((SELECT ct.display_name FROM contacts ct WHERE ct.user_id = m.sender_user_id LIMIT 1), ''),
+                                   NULLIF((SELECT ct.username FROM contacts ct WHERE ct.user_id = m.sender_user_id LIMIT 1), ''),
                                    NULLIF((SELECT gm.display_name FROM group_members gm WHERE gm.group_id = c.group_id AND gm.user_id = m.sender_user_id LIMIT 1), ''),
                                    NULLIF((SELECT gm.username FROM group_members gm WHERE gm.group_id = c.group_id AND gm.user_id = m.sender_user_id LIMIT 1), ''),
                                    'Member'
