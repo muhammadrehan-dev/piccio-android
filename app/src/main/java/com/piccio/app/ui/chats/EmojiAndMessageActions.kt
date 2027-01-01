@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -590,8 +591,9 @@ fun MessageActionsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 22.dp),
+                .padding(bottom = 14.dp),
         ) {
             if (showFullEmojiPicker) {
                 Row(
@@ -603,19 +605,19 @@ fun MessageActionsSheet(
                 ) {
                     Text(
                         text = "React with emoji",
-                        color = Color.White,
-                        fontSize = 15.5.sp,
+                        color = Color(0xFFECEFF4),
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     IconButton(
                         onClick = { showFullEmojiPicker = false },
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(30.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Close picker",
                             tint = ActionMuted,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 }
@@ -626,100 +628,96 @@ fun MessageActionsSheet(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(310.dp)
+                        .height(300.dp)
                         .clip(RoundedCornerShape(14.dp)),
                 )
             } else {
                 if (!message.isDeleted) {
-                // Quick reaction bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(ActionCardBg)
-                        .border(0.7.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(24.dp))
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    for (emoji in QUICK_REACTIONS) {
-                        val selected = currentUserId != null && message.reactions[emoji]?.contains(currentUserId) == true
+                    // Slim borderless iOS quick reaction pill
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color(0xFF1A1D24))
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        for (emoji in QUICK_REACTIONS) {
+                            val selected = currentUserId != null && message.reactions[emoji]?.contains(currentUserId) == true
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+                                    )
+                                    .clickable {
+                                        onReact(emoji)
+                                        onDismiss()
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(text = emoji, fontSize = 20.sp)
+                            }
+                        }
+
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(30.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    if (selected) ActionIosBlue.copy(alpha = 0.25f) else Color.Transparent,
-                                )
-                                .clickable {
-                                    onReact(emoji)
-                                    onDismiss()
-                                },
+                                .background(Color.White.copy(alpha = 0.09f))
+                                .clickable { showFullEmojiPicker = true },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(text = emoji, fontSize = 22.sp)
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "More Emojis",
+                                tint = Color(0xFFD6DBE4),
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.10f))
-                            .clickable { showFullEmojiPicker = true },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "More Emojis",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    Spacer(Modifier.height(10.dp))
                 }
 
-                Spacer(Modifier.height(14.dp))
-                }
-
-                // Message preview snippet
+                // Minimal single-line message snippet
                 if (message.text.isNotBlank()) {
                     Text(
                         text = message.text,
                         color = ActionMuted,
-                        fontSize = 13.sp,
-                        maxLines = 2,
+                        fontSize = 12.sp,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                 }
 
-                // Action rows card
+                // Minimal borderless iOS context menu
                 if (!message.isDeleted) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(ActionCardBg)
-                            .border(0.7.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp)),
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF1A1D24)),
                     ) {
-                        var hasAbove = false
                         MessageActionRow(
                             icon = Icons.AutoMirrored.Rounded.Reply,
                             label = "Reply",
-                            tint = Color.White,
+                            tint = Color(0xFFECEFF4),
                             onClick = {
                                 onDismiss()
                                 onReply()
                             },
                         )
-                        hasAbove = true
 
-                        HorizontalDivider(thickness = 0.6.dp, color = Color.White.copy(alpha = 0.08f))
+                        HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.06f))
                         MessageActionRow(
                             icon = Icons.AutoMirrored.Rounded.Forward,
                             label = "Forward",
-                            tint = Color.White,
+                            tint = Color(0xFFECEFF4),
                             onClick = {
                                 onDismiss()
                                 onForward()
@@ -727,11 +725,11 @@ fun MessageActionsSheet(
                         )
 
                         if (canPin) {
-                            HorizontalDivider(thickness = 0.6.dp, color = Color.White.copy(alpha = 0.08f))
+                            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.06f))
                             MessageActionRow(
                                 icon = Icons.Rounded.PushPin,
-                                label = if (isPinned) "Unpin Message" else "Pin Message",
-                                tint = Color(0xFFEBEBF5),
+                                label = if (isPinned) "Unpin" else "Pin",
+                                tint = Color(0xFFECEFF4),
                                 onClick = {
                                     onDismiss()
                                     onTogglePin()
@@ -739,11 +737,11 @@ fun MessageActionsSheet(
                             )
                         }
 
-                        HorizontalDivider(thickness = 0.6.dp, color = Color.White.copy(alpha = 0.08f))
+                        HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.06f))
                         MessageActionRow(
                             icon = if (message.isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                            label = if (message.isStarred) "Unstar" else "Star Message",
-                            tint = if (message.isStarred) Color(0xFFFFD60A) else Color.White,
+                            label = if (message.isStarred) "Unstar" else "Star",
+                            tint = if (message.isStarred) Color(0xFFFFD60A) else Color(0xFFECEFF4),
                             onClick = {
                                 onDismiss()
                                 onToggleStar()
@@ -751,11 +749,11 @@ fun MessageActionsSheet(
                         )
 
                         if (canInfo) {
-                            HorizontalDivider(thickness = 0.6.dp, color = Color.White.copy(alpha = 0.08f))
+                            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.06f))
                             MessageActionRow(
                                 icon = Icons.Outlined.Info,
-                                label = "Message Info",
-                                tint = Color(0xFFEBEBF5),
+                                label = "Info",
+                                tint = Color(0xFFECEFF4),
                                 onClick = {
                                     onDismiss()
                                     onOpenMessageInfo?.invoke()
@@ -763,11 +761,11 @@ fun MessageActionsSheet(
                             )
                         }
                         if (canCopy) {
-                            HorizontalDivider(thickness = 0.6.dp, color = Color.White.copy(alpha = 0.08f))
+                            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.06f))
                             MessageActionRow(
                                 icon = Icons.Rounded.ContentCopy,
                                 label = "Copy",
-                                tint = Color.White,
+                                tint = Color(0xFFECEFF4),
                                 onClick = {
                                     onCopy()
                                     onDismiss()
@@ -775,11 +773,11 @@ fun MessageActionsSheet(
                             )
                         }
                         if (canEdit) {
-                            HorizontalDivider(thickness = 0.6.dp, color = Color.White.copy(alpha = 0.08f))
+                            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.06f))
                             MessageActionRow(
                                 icon = Icons.Rounded.Edit,
-                                label = "Edit Message",
-                                tint = Color(0xFFEBEBF5),
+                                label = "Edit",
+                                tint = Color(0xFFECEFF4),
                                 onClick = {
                                     onEdit()
                                     onDismiss()
@@ -787,7 +785,7 @@ fun MessageActionsSheet(
                             )
                         }
                         if (canDelete) {
-                            HorizontalDivider(thickness = 0.6.dp, color = Color.White.copy(alpha = 0.08f))
+                            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.06f))
                             MessageActionRow(
                                 icon = Icons.Rounded.DeleteOutline,
                                 label = "Delete for Everyone",
@@ -798,7 +796,7 @@ fun MessageActionsSheet(
                                 },
                             )
                         }
-                        HorizontalDivider(thickness = 0.6.dp, color = Color.White.copy(alpha = 0.08f))
+                        HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.06f))
                         MessageActionRow(
                             icon = Icons.Rounded.DeleteOutline,
                             label = "Delete for Me",
@@ -810,13 +808,11 @@ fun MessageActionsSheet(
                         )
                     }
                 } else {
-                    // Deleted tombstone: still allow clearing locally via "Delete for Me"
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(ActionCardBg)
-                            .border(0.7.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp)),
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF1A1D24)),
                     ) {
                         MessageActionRow(
                             icon = Icons.Rounded.DeleteOutline,
@@ -845,20 +841,20 @@ private fun MessageActionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(17.dp),
         )
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Text(
             text = label,
             color = tint,
-            fontSize = 15.5.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
         )
     }

@@ -81,7 +81,7 @@ class AppContainer(private val appContext: Context) {
         }
     }
     val voicePlayer: VoicePlayerController by lazy {
-        VoicePlayerController(mediaRepo, chatEngine)
+        VoicePlayerController(appContext, mediaRepo, chatEngine)
     }
     val socialRepo: SocialRepository by lazy {
         SocialRepository(apiClient, wsClient)

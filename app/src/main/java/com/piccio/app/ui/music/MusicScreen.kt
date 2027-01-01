@@ -1,11 +1,15 @@
 package com.piccio.app.ui.music
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
@@ -74,6 +79,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
@@ -81,6 +87,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -123,9 +130,9 @@ private val MUSIC_MOODS = listOf(
 
 private val MusicCardBg = Color(0xFF15171C)
 private val MusicCardElevated = Color(0xFF1C1F26)
-private val MusicAccent = Color(0xFF0A84FF) // kept strictly as subtle secondary accent
+private val MusicAccent = Color(0xFFECEFF4) // sleek minimal iOS white
 private val MusicSoftWhite = Color(0xFFEAECEF)
-private val MusicCyan = Color(0xFF7CEEFF)
+private val MusicCyan = Color(0xFF5EEAD4)
 private val MusicMuted = Color(0xFF8E939E)
 private val MusicHeartRed = Color(0xFFFF453A)
 
@@ -420,16 +427,14 @@ fun MusicScreen(
             }
         }
 
-        // 2. Frosted Glass Search Pill (matching ChatsListScreen)
+        // 2. Borderless minimal iOS Search Pill
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .height(42.dp)
-                .glassSurface(
-                    shape = RoundedCornerShape(14.dp),
-                    fillColor = PiccioColors.GlassFillLight,
-                )
+                .height(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF171A21))
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -606,11 +611,11 @@ fun MusicScreen(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(14.dp))
-                                            .background(MusicAccent)
+                                            .background(Color.White.copy(alpha = 0.12f))
                                             .clickable { playTrackWithContext(localList.first(), localList, source = "offline") }
                                             .padding(horizontal = 12.dp, vertical = 6.dp),
                                     ) {
-                                        Text("Play Offline", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Play Offline", color = Color(0xFFECEFF4), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -706,11 +711,11 @@ fun MusicScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(MusicAccent)
+                                        .background(Color.White.copy(alpha = 0.12f))
                                         .clickable { playTrackWithContext(likedTracks.first(), likedTracks) }
                                         .padding(horizontal = 12.dp, vertical = 6.dp),
                                 ) {
-                                    Text("Play All", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Play All", color = Color(0xFFECEFF4), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -1078,10 +1083,9 @@ private fun DailyMixCard(
     val colors = gradients[index % gradients.size]
     Column(
         modifier = Modifier
-            .width(164.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .width(160.dp)
+            .clip(RoundedCornerShape(15.dp))
             .background(Brush.linearGradient(colors))
-            .border(0.6.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
             .bouncyClick(pressedScale = 0.96f, onClick = onClick)
             .padding(14.dp),
     ) {
@@ -1092,24 +1096,24 @@ private fun DailyMixCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(9.dp))
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(8.dp))
                     .background(Color.White.copy(alpha = 0.08f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(17.dp))
+                Icon(Icons.Rounded.AutoAwesome, null, tint = Color(0xFFD6DBE4), modifier = Modifier.size(16.dp))
             }
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(30.dp)
                     .clip(CircleShape)
-                    .background(Color.White),
+                    .background(Color.White.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
                 if (isLoading) {
-                    CircularProgressIndicator(color = Color(0xFF0A0C10), strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
+                    CircularProgressIndicator(color = Color(0xFFECEFF4), strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
                 } else {
-                    Icon(Icons.Rounded.PlayArrow, "Play Mix", tint = Color(0xFF0A0C10), modifier = Modifier.size(19.dp))
+                    Icon(Icons.Rounded.PlayArrow, "Play Mix", tint = Color(0xFFECEFF4), modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -1405,9 +1409,8 @@ fun SimpMusicMiniPlayer(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xF515171C))
-            .border(0.6.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(15.dp))
+            .background(Color(0xF515181F))
             .clickable(onClick = onExpand),
     ) {
         Row(
@@ -1546,68 +1549,71 @@ fun FullScreenMusicPlayerDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF0A0B0E))
-                .drawWithCache {
-                    val radial = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0x28323B4D),
-                            Color(0x10181C24),
-                            Color.Transparent,
-                        ),
-                        center = Offset(size.width * 0.5f, size.height * 0.30f),
-                        radius = size.width * 0.90f,
-                    )
-                    onDrawBehind { drawRect(radial) }
-                },
+                .background(Color(0xFF090B0E)),
         ) {
+            // Subtle Apple Music-style ambient artwork glow (real blur on Android 12+, refined dark obsidian gradient on API < 31)
+            if (!track.artworkUrl.isNullOrBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                AsyncImage(
+                    model = track.artworkUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blur(64.dp),
+                    alpha = 0.28f,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xCC12151C),
+                                Color(0xEE0B0D12),
+                                Color(0xFF07090C),
+                            ),
+                        ),
+                    ),
+            )
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = 22.dp, vertical = 10.dp),
+                    .padding(horizontal = 24.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Top Bar
+                // Minimal iOS Now Playing Top Bar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(38.dp)) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
                             contentDescription = "Minimize",
-                            tint = Color.White,
-                            modifier = Modifier.size(30.dp),
+                            tint = Color(0xFFD6DBE4),
+                            modifier = Modifier.size(28.dp),
                         )
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = if (jamState.isJamSynced) "JAMMING LIVE" else "NOW PLAYING",
-                            color = if (jamState.isJamSynced) MusicCyan else MusicMuted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp,
-                        )
-                        Text(
-                            text = "Piccio Haze",
-                            color = Color.White,
-                            fontSize = 13.5.sp,
+                            text = if (jamState.isJamSynced) "JAMMING LIVE" else "PICCIO HAZE",
+                            color = if (jamState.isJamSynced) Color(0xFF5EEAD4) else MusicMuted,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.1.sp,
                         )
                     }
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(
-                                if (jamState.isJamSynced) PiccioColors.Danger.copy(alpha = 0.22f)
-                                else MusicAccent.copy(alpha = 0.22f),
-                            )
-                            .border(
-                                0.8.dp,
-                                if (jamState.isJamSynced) PiccioColors.Danger else MusicAccent,
-                                RoundedCornerShape(16.dp),
+                                if (jamState.isJamSynced) PiccioColors.Danger.copy(alpha = 0.16f)
+                                else Color.White.copy(alpha = 0.08f),
                             )
                             .clickable {
                                 if (jamState.isJamSynced) {
@@ -1618,34 +1624,34 @@ fun FullScreenMusicPlayerDialog(
                                     showJamPicker = true
                                 }
                             }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = if (jamState.isJamSynced) Icons.Rounded.Close else Icons.Rounded.Groups,
                             contentDescription = null,
-                            tint = if (jamState.isJamSynced) PiccioColors.Danger else MusicCyan,
-                            modifier = Modifier.size(16.dp),
+                            tint = if (jamState.isJamSynced) PiccioColors.Danger else Color(0xFFD6DBE4),
+                            modifier = Modifier.size(15.dp),
                         )
                         Spacer(Modifier.width(5.dp))
                         Text(
-                            text = if (jamState.isJamSynced) "Stop Jam" else "Jam",
-                            color = Color.White,
+                            text = if (jamState.isJamSynced) "Stop" else "Jam",
+                            color = if (jamState.isJamSynced) PiccioColors.Danger else Color(0xFFECEFF4),
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
                 }
 
                 Spacer(Modifier.weight(0.55f))
 
-                // Large Rounded Artwork (clean dark iOS shadow, no loud blue glow)
+                // Crisp Apple Music-proportioned Album Artwork
                 Box(
                     modifier = Modifier
-                        .size(276.dp)
-                        .shadow(24.dp, RoundedCornerShape(20.dp))
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(MusicCardElevated),
+                        .size(286.dp)
+                        .shadow(28.dp, RoundedCornerShape(16.dp), ambientColor = Color.Black, spotColor = Color.Black)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF181B22)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (!track.artworkUrl.isNullOrBlank()) {
@@ -1656,13 +1662,18 @@ fun FullScreenMusicPlayerDialog(
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
-                        Icon(Icons.Rounded.MusicNote, null, tint = MusicAccent, modifier = Modifier.size(72.dp))
+                        Icon(
+                            Icons.Rounded.MusicNote,
+                            null,
+                            tint = Color(0xFFD6DBE4).copy(alpha = 0.6f),
+                            modifier = Modifier.size(64.dp),
+                        )
                     }
                 }
 
                 Spacer(Modifier.weight(0.55f))
 
-                // Title, Artist & Favorite Button
+                // Title, Artist & Minimal Action Icons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1670,17 +1681,17 @@ fun FullScreenMusicPlayerDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = track.title,
-                            color = Color.White,
-                            fontSize = 22.sp,
+                            color = Color(0xFFECEFF4),
+                            fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(3.dp))
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             text = track.artist,
                             color = MusicMuted,
-                            fontSize = 15.sp,
+                            fontSize = 14.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1697,36 +1708,40 @@ fun FullScreenMusicPlayerDialog(
                                 }
                             }
                         },
+                        modifier = Modifier.size(38.dp),
                     ) {
                         when {
                             trackDlProgress != null -> CircularProgressIndicator(
                                 progress = { trackDlProgress.coerceIn(0.05f, 1f) },
-                                color = MusicCyan,
+                                color = Color(0xFF5EEAD4),
                                 strokeWidth = 2.dp,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(18.dp),
                             )
 
                             isDownloaded -> Icon(
                                 imageVector = Icons.Rounded.DownloadDone,
                                 contentDescription = "Downloaded Offline",
-                                tint = MusicCyan,
-                                modifier = Modifier.size(24.dp),
+                                tint = Color(0xFF5EEAD4),
+                                modifier = Modifier.size(21.dp),
                             )
 
                             else -> Icon(
                                 imageVector = Icons.Rounded.Download,
                                 contentDescription = "Download for Offline",
-                                tint = Color.White.copy(alpha = 0.78f),
-                                modifier = Modifier.size(24.dp),
+                                tint = Color(0xFFD6DBE4).copy(alpha = 0.78f),
+                                modifier = Modifier.size(21.dp),
                             )
                         }
                     }
-                    IconButton(onClick = { container.jamEngine.toggleLike(track) }) {
+                    IconButton(
+                        onClick = { container.jamEngine.toggleLike(track) },
+                        modifier = Modifier.size(38.dp),
+                    ) {
                         Icon(
                             imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             contentDescription = "Favorite",
-                            tint = if (isLiked) MusicAccent else Color.White.copy(alpha = 0.78f),
-                            modifier = Modifier.size(26.dp),
+                            tint = if (isLiked) MusicHeartRed else Color(0xFFD6DBE4).copy(alpha = 0.78f),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }
@@ -1741,74 +1756,142 @@ fun FullScreenMusicPlayerDialog(
                     )
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(18.dp))
 
-                // Seek Slider
-                Slider(
-                    value = sliderVal,
-                    onValueChange = {
-                        seeking = true
-                        sliderVal = it
-                    },
-                    onValueChangeFinished = {
-                        seeking = false
-                        val target = (sliderVal * jamState.durationMs.coerceAtLeast(1L)).toLong()
-                        container.jamEngine.seekTo(target)
-                    },
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = MusicAccent,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.18f),
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                // Custom Sleek Apple Music iOS Scrubber (no chunky Material3 slider)
+                val shownPositionMs = if (seeking) {
+                    (sliderVal * jamState.durationMs.coerceAtLeast(1L)).toLong()
+                } else {
+                    jamState.positionMs
+                }
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(26.dp)
+                        .pointerInput(track.trackId, jamState.durationMs) {
+                            detectTapGestures { offset ->
+                                if (size.width > 0) {
+                                    val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                    sliderVal = frac
+                                    val target = (frac * jamState.durationMs.coerceAtLeast(1L)).toLong()
+                                    container.jamEngine.seekTo(target)
+                                }
+                            }
+                        }
+                        .pointerInput(track.trackId, jamState.durationMs) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { seeking = true },
+                                onDragEnd = {
+                                    seeking = false
+                                    val target = (sliderVal * jamState.durationMs.coerceAtLeast(1L)).toLong()
+                                    container.jamEngine.seekTo(target)
+                                },
+                                onDragCancel = { seeking = false },
+                                onHorizontalDrag = { change, _ ->
+                                    change.consume()
+                                    if (size.width > 0) {
+                                        sliderVal = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                    }
+                                },
+                            )
+                        },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    val trackHeight = if (seeking) 5.dp else 3.5.dp
+                    val frac = sliderVal.coerceIn(0f, 1f)
+                    val thumbSize = if (seeking) 12.dp else 8.dp
+                    val thumbOffsetX = ((maxWidth - thumbSize) * frac).coerceAtLeast(0.dp)
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(trackHeight)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.16f)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(frac)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(Color(0xFFECEFF4)),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .offset(x = thumbOffsetX)
+                            .size(thumbSize)
+                            .clip(CircleShape)
+                            .background(Color(0xFFECEFF4)),
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(formatMusicMs(jamState.positionMs), color = MusicMuted, fontSize = 12.sp)
-                    Text(formatMusicMs(jamState.durationMs), color = MusicMuted, fontSize = 12.sp)
+                    Text(formatMusicMs(shownPositionMs), color = MusicMuted, fontSize = 11.sp)
+                    Text(formatMusicMs(jamState.durationMs), color = MusicMuted, fontSize = 11.sp)
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(18.dp))
 
-                // Transport Controls: Shuffle | Prev | Play/Pause | Next | Repeat
+                // Minimal Apple Music iOS Transport Controls
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = { container.jamEngine.toggleShuffle() }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shuffle,
-                            contentDescription = "Shuffle",
-                            tint = if (jamState.isShuffle) MusicAccent else MusicMuted,
-                            modifier = Modifier.size(22.dp),
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(
+                            onClick = { container.jamEngine.toggleShuffle() },
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shuffle,
+                                contentDescription = "Shuffle",
+                                tint = if (jamState.isShuffle) Color(0xFFECEFF4) else Color.White.copy(alpha = 0.38f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(3.5.dp)
+                                .clip(CircleShape)
+                                .background(if (jamState.isShuffle) Color(0xFFECEFF4) else Color.Transparent),
                         )
                     }
                     IconButton(
                         onClick = { container.jamEngine.skipPrevious() },
                         modifier = Modifier.size(48.dp),
                     ) {
-                        Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(34.dp))
+                        Icon(
+                            Icons.Rounded.SkipPrevious,
+                            "Previous",
+                            tint = Color(0xFFECEFF4),
+                            modifier = Modifier.size(34.dp),
+                        )
                     }
                     Box(
                         modifier = Modifier
-                            .size(66.dp)
-                            .shadow(16.dp, CircleShape, ambientColor = MusicAccent, spotColor = MusicAccent)
+                            .size(58.dp)
                             .clip(CircleShape)
-                            .background(MusicAccent)
+                            .background(Color(0xFFECEFF4))
                             .clickable { container.jamEngine.togglePlayPause() },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (jamState.isBuffering) {
-                            CircularProgressIndicator(modifier = Modifier.size(26.dp), color = Color.White, strokeWidth = 2.5.dp)
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                color = Color(0xFF0A0C10),
+                                strokeWidth = 2.2.dp,
+                            )
                         } else {
                             Icon(
                                 imageVector = if (jamState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = "Play Pause",
-                                tint = Color.White,
-                                modifier = Modifier.size(36.dp),
+                                tint = Color(0xFF0A0C10),
+                                modifier = Modifier.size(32.dp),
                             )
                         }
                     }
@@ -1816,46 +1899,66 @@ fun FullScreenMusicPlayerDialog(
                         onClick = { container.jamEngine.skipNext() },
                         modifier = Modifier.size(48.dp),
                     ) {
-                        Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(34.dp))
-                    }
-                    IconButton(onClick = { container.jamEngine.cycleRepeatMode() }) {
                         Icon(
-                            imageVector = if (jamState.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                            contentDescription = "Repeat",
-                            tint = if (jamState.repeatMode != RepeatMode.OFF) MusicAccent else MusicMuted,
-                            modifier = Modifier.size(22.dp),
+                            Icons.Rounded.SkipNext,
+                            "Next",
+                            tint = Color(0xFFECEFF4),
+                            modifier = Modifier.size(34.dp),
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(
+                            onClick = { container.jamEngine.cycleRepeatMode() },
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (jamState.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                contentDescription = "Repeat",
+                                tint = if (jamState.repeatMode != RepeatMode.OFF) Color(0xFFECEFF4) else Color.White.copy(alpha = 0.38f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(3.5.dp)
+                                .clip(CircleShape)
+                                .background(if (jamState.repeatMode != RepeatMode.OFF) Color(0xFFECEFF4) else Color.Transparent),
                         )
                     }
                 }
 
-                Spacer(Modifier.weight(0.5f))
+                Spacer(Modifier.weight(0.55f))
 
-                // Bottom Queue Action Bar
+                // Borderless Minimal Frosted Queue Pill
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MusicCardBg)
-                        .border(0.7.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(Color.White.copy(alpha = 0.06f))
                         .clickable { showQueueSheet = true }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = MusicAccent, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
+                        Icon(
+                            Icons.AutoMirrored.Rounded.QueueMusic,
+                            null,
+                            tint = Color(0xFFD6DBE4),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(9.dp))
                         Text(
                             text = "Up Next (${jamState.queue.size})",
-                            color = Color.White,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFECEFF4),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
                     Text(
                         text = jamState.queue.firstOrNull()?.title ?: "Queue empty",
                         color = MusicMuted,
-                        fontSize = 12.5.sp,
+                        fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = 12.dp),
@@ -1868,7 +1971,17 @@ fun FullScreenMusicPlayerDialog(
     if (showQueueSheet) {
         ModalBottomSheet(
             onDismissRequest = { showQueueSheet = false },
-            containerColor = Color(0xF512151C),
+            containerColor = Color(0xFA14161B),
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            dragHandle = {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp, bottom = 8.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.22f)),
+                )
+            },
         ) {
             Column(
                 modifier = Modifier
@@ -1957,9 +2070,9 @@ fun FullScreenMusicPlayerDialog(
                             )
                             Text(
                                 text = if (conv.isGroup) "Group" else "DM",
-                                color = MusicAccent,
+                                color = MusicMuted,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
                             )
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.06f))

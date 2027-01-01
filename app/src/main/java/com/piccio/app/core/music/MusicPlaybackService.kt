@@ -351,7 +351,7 @@ class MusicPlaybackService : Service() {
 
         builder
             .setSmallIcon(R.drawable.ic_piccio_notification)
-            .setColor(0xFF0A84FF.toInt())
+            .setColor(0xFFEBEBF5.toInt())
             .setContentTitle(track.title)
             .setContentText(subtitle)
             .setSubText(if (state.isJamSynced) "Jam Live" else "Piccio Haze")
@@ -412,7 +412,7 @@ class MusicPlaybackService : Service() {
         }
         return builder
             .setSmallIcon(R.drawable.ic_piccio_notification)
-            .setColor(0xFF0A84FF.toInt())
+            .setColor(0xFFEBEBF5.toInt())
             .setContentTitle("Piccio Haze")
             .setContentText("Preparing playback...")
             .setOnlyAlertOnce(true)

@@ -24,12 +24,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -40,7 +42,9 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -436,9 +440,103 @@ private fun PiccioRoot(
                 }
             },
         ) { _ ->
-            Box(
-                modifier = Modifier.fillMaxSize(),
-            ) {
+            val topChatConvId = (backStack.lastOrNull() as? ScreenRoute.Chat)?.conversationId
+            val showMinimizedCallBar = authState.status == AuthStatus.AUTHENTICATED &&
+                callState.isActive &&
+                callMinimized
+            val showGlobalVoiceBar = isAuthenticated &&
+                !callState.isActive &&
+                voiceState.messageId != null &&
+                voiceState.conversationId != topChatConvId
+            val hasTopOverlayBanner = showMinimizedCallBar || showGlobalVoiceBar
+
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Docked iOS Top Call / Voice Banner (pushes screen content cleanly below so header icons are NEVER covered)
+                if (showMinimizedCallBar) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF102A20))
+                            .statusBarsPadding(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { callMinimized = false }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF30D158)),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.PhoneInTalk,
+                                contentDescription = "Active Call",
+                                tint = Color(0xFF30D158),
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = callState.displayTitle,
+                                color = Color(0xFFECEFF4),
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (callState.isOnHold) "On hold" else "Return",
+                                color = Color(0xFF30D158),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFE5484D))
+                                    .clickable { container.callEngine.endCall() },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CallEnd,
+                                    contentDescription = "End Call",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = Color(0xFF30D158).copy(alpha = 0.22f),
+                        )
+                    }
+                } else if (showGlobalVoiceBar) {
+                    GlobalVoiceMiniPlayer(
+                        state = voiceState,
+                        onTogglePlayPause = { container.voicePlayer.toggleCurrentPlayPause() },
+                        onSeek = { frac -> container.voicePlayer.seekCurrentTo(frac) },
+                        onCycleSpeed = { container.voicePlayer.cycleSpeed() },
+                        onClose = { container.voicePlayer.stop() },
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .let { mod ->
+                            if (hasTopOverlayBanner) mod.consumeWindowInsets(WindowInsets.statusBars)
+                            else mod
+                        },
+                ) {
                 when (authState.status) {
                     AuthStatus.INITIALIZING -> Box(
                         modifier = Modifier
@@ -677,75 +775,6 @@ private fun PiccioRoot(
                         )
                     }
                 }
-            }
-        }
-
-        // Floating WhatsApp-style Global Voice Mini-Player when listening outside the voice note's chat
-        val topChatConvId = (backStack.lastOrNull() as? ScreenRoute.Chat)?.conversationId
-        if (isAuthenticated && !callState.isActive && voiceState.messageId != null && voiceState.conversationId != topChatConvId) {
-            GlobalVoiceMiniPlayer(
-                state = voiceState,
-                onTogglePlayPause = { container.voicePlayer.toggleCurrentPlayPause() },
-                onSeek = { frac -> container.voicePlayer.seekCurrentTo(frac) },
-                onCycleSpeed = { container.voicePlayer.cycleSpeed() },
-                onClose = { container.voicePlayer.stop() },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            )
-        }
-
-        // Floating iOS Green "Return to Call" top bar when user minimized call to chat
-        if (authState.status == AuthStatus.AUTHENTICATED && callState.isActive && callMinimized) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xF0229A45))
-                    .clickable { callMinimized = false }
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PhoneInTalk,
-                    contentDescription = "Active Call",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(9.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = callState.displayTitle,
-                        color = Color.White,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = if (callState.isOnHold) "On hold • Tap to return to call" else "Tap to return to call",
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 11.5.sp,
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFEB4D3D))
-                        .clickable { container.callEngine.endCall() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CallEnd,
-                        contentDescription = "End Call",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp),
-                    )
                 }
             }
         }
@@ -835,103 +864,111 @@ private fun GlobalVoiceMiniPlayer(
         state.speed >= 1.4f -> "1.5x"
         else -> "1x"
     }
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xF0151922))
-            .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .background(Color(0xFF11141B))
+            .statusBarsPadding(),
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(PiccioColors.IosBlue.copy(alpha = 0.22f))
-                .clickable(onClick = onTogglePlayPause),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = if (state.isPlaying) "Pause" else "Play",
-                tint = PiccioColors.IosBlue,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = state.senderTitle.ifBlank { "Voice message" },
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = ChatMessage.formatDuration(state.elapsedSec),
-                    color = Color(0xFF9EA6B4),
-                    fontSize = 11.5.sp,
-                )
-            }
-            Spacer(Modifier.height(5.dp))
-            // Tappable / seekable global progress track
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.16f))
-                    .pointerInput(state.messageId) {
-                        detectTapGestures { offset ->
-                            if (size.width > 0) {
-                                onSeek((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
-                            }
-                        }
-                    },
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.13f))
+                    .clickable(onClick = onTogglePlayPause),
+                contentAlignment = Alignment.Center,
             ) {
+                Icon(
+                    imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (state.isPlaying) "Pause" else "Play",
+                    tint = Color(0xFFECEFF4),
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = state.senderTitle.ifBlank { "Voice message" },
+                        color = Color(0xFFECEFF4),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = ChatMessage.formatDuration(state.elapsedSec),
+                        color = Color(0xFF8C94A3),
+                        fontSize = 11.sp,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(state.progress.coerceIn(0f, 1f))
-                        .fillMaxHeight()
+                        .fillMaxWidth()
+                        .height(3.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0xFF7CEEFF)),
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .pointerInput(state.messageId) {
+                            detectTapGestures { offset ->
+                                if (size.width > 0) {
+                                    onSeek((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
+                                }
+                            }
+                        },
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(state.progress.coerceIn(0f, 1f))
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color(0xFF5EEAD4)),
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.White.copy(alpha = 0.09f))
+                    .clickable(onClick = onCycleSpeed)
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = speedLabel,
+                    color = Color(0xFFECEFF4),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Spacer(Modifier.width(2.dp))
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.size(28.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Stop Voice Message",
+                    tint = Color(0xFF8C94A3),
+                    modifier = Modifier.size(17.dp),
                 )
             }
         }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color.White.copy(alpha = 0.12f))
-                .clickable(onClick = onCycleSpeed)
-                .padding(horizontal = 7.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = speedLabel,
-                color = Color.White,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-        IconButton(
-            onClick = onClose,
-            modifier = Modifier.size(30.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "Stop Voice Message",
-                tint = Color(0xFF9EA6B4),
-                modifier = Modifier.size(18.dp),
-            )
-        }
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = Color.White.copy(alpha = 0.07f),
+        )
     }
 }

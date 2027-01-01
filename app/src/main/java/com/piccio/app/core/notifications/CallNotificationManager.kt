@@ -482,7 +482,7 @@ class CallNotificationManager(private val context: Context) {
         const val CHANNEL_ONGOING_CALL = "piccio_ongoing_call"
         const val GROUP_KEY_MESSAGES = "com.piccio.app.MESSAGES"
         const val INCOMING_CALL_NOTIF_ID = 9001
-        private const val ACCENT_COLOR = 0xFF0A84FF.toInt()
+        private const val ACCENT_COLOR = 0xFFEBEBF5.toInt()
 
         const val KEY_TEXT_REPLY = "piccio_inline_reply"
         const val ACTION_INLINE_REPLY = "com.piccio.app.ACTION_INLINE_REPLY"

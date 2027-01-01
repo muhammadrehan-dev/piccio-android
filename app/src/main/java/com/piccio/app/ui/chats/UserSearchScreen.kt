@@ -56,7 +56,6 @@ import com.piccio.app.data.model.PublicUser
 import com.piccio.app.data.repository.SocialRelation
 import com.piccio.app.ui.theme.GlassAmbientBackground
 import com.piccio.app.ui.theme.PiccioColors
-import com.piccio.app.ui.theme.glassSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -180,37 +179,35 @@ fun UserSearchScreen(
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            // Minimal iOS top search bar + blue secondary 'Cancel'
+            // Minimal borderless iOS top search bar + subtle 'Cancel'
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp)
-                        .glassSurface(
-                            shape = RoundedCornerShape(12.dp),
-                            fillColor = PiccioColors.GlassFillLight,
-                        )
-                        .padding(horizontal = 11.dp),
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(Color(0xFF171A21))
+                        .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         Icons.Rounded.Search,
                         contentDescription = null,
                         tint = PiccioColors.DarkTextSecondary,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(18.dp),
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(7.dp))
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
                             Text(
-                                text = "Enter exact @username",
+                                text = "Exact @username",
                                 color = PiccioColors.DarkTextSecondary,
-                                fontSize = 15.sp,
+                                fontSize = 14.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -219,8 +216,8 @@ fun UserSearchScreen(
                             value = query,
                             onValueChange = { query = it },
                             singleLine = true,
-                            textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
-                            cursorBrush = SolidColor(PiccioColors.IosBlue),
+                            textStyle = TextStyle(color = Color(0xFFECEFF4), fontSize = 14.5.sp),
+                            cursorBrush = SolidColor(PiccioColors.SoftActionIcon),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -230,7 +227,7 @@ fun UserSearchScreen(
                             contentDescription = "Clear",
                             tint = PiccioColors.DarkTextSecondary,
                             modifier = Modifier
-                                .size(17.dp)
+                                .size(16.dp)
                                 .clickable { query = "" },
                         )
                     }
@@ -240,7 +237,7 @@ fun UserSearchScreen(
                 Text(
                     text = "Cancel",
                     color = PiccioColors.SoftActionIcon,
-                    fontSize = 15.5.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -256,7 +253,7 @@ fun UserSearchScreen(
                 ) {
                     if (knownContacts.isNotEmpty()) {
                         item(key = "people_list_header") {
-                            SectionLabel("YOUR FRIENDS & CONTACTS")
+                            SectionLabel("CONTACTS")
                         }
 
                         item(key = "people_grouped_card") {
@@ -264,7 +261,8 @@ fun UserSearchScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp)
-                                    .glassSurface(shape = RoundedCornerShape(16.dp)),
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF14161B)),
                             ) {
                                 knownContacts.forEachIndexed { idx, user ->
                                     MinimalUserRow(
@@ -276,9 +274,9 @@ fun UserSearchScreen(
                                     )
                                     if (idx < knownContacts.lastIndex) {
                                         HorizontalDivider(
-                                            modifier = Modifier.padding(start = 68.dp),
+                                            modifier = Modifier.padding(start = 60.dp),
                                             thickness = 0.5.dp,
-                                            color = Color.White.copy(alpha = 0.08f),
+                                            color = Color.White.copy(alpha = 0.06f),
                                         )
                                     }
                                 }
@@ -287,10 +285,10 @@ fun UserSearchScreen(
 
                         item(key = "exact_username_hint") {
                             Text(
-                                text = "To find someone new, type their complete exact username.",
-                                color = PiccioColors.DarkTextSecondary,
-                                fontSize = 12.5.sp,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                                text = "Type someone's exact @username to find a new contact.",
+                                color = PiccioColors.DarkTextSecondary.copy(alpha = 0.8f),
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                             )
                         }
                     } else {
@@ -302,9 +300,9 @@ fun UserSearchScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = "Type someone's exact @username to find them and start an encrypted chat.",
+                                    text = "Type someone's exact @username to start an encrypted chat.",
                                     color = PiccioColors.DarkTextSecondary,
-                                    fontSize = 14.sp,
+                                    fontSize = 13.5.sp,
                                 )
                             }
                         }
@@ -318,7 +316,7 @@ fun UserSearchScreen(
                             color = PiccioColors.SoftActionIcon,
                             strokeWidth = 2.dp,
                             modifier = Modifier
-                                .size(26.dp)
+                                .size(22.dp)
                                 .align(Alignment.TopCenter)
                                 .padding(top = 32.dp),
                         )
@@ -326,16 +324,16 @@ fun UserSearchScreen(
                         error != null && searchMatches.isEmpty() -> Text(
                             text = error!!,
                             color = PiccioColors.Danger,
-                            fontSize = 14.sp,
+                            fontSize = 13.5.sp,
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .padding(top = 36.dp, start = 24.dp, end = 24.dp),
                         )
 
                         searchMatches.isEmpty() -> Text(
-                            text = "No user found for exact username \"@$cleanedQuery\"",
+                            text = "No user found for \"@$cleanedQuery\"",
                             color = PiccioColors.DarkTextSecondary,
-                            fontSize = 13.5.sp,
+                            fontSize = 13.sp,
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .padding(top = 42.dp, start = 24.dp, end = 24.dp),
@@ -343,23 +341,24 @@ fun UserSearchScreen(
 
                         else -> LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                         ) {
                             item(key = "results_header") {
                                 Text(
                                     text = "RESULTS",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
                                     color = PiccioColors.DarkTextSecondary,
-                                    letterSpacing = 0.6.sp,
-                                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+                                    letterSpacing = 0.5.sp,
+                                    modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
                                 )
                             }
                             item(key = "results_card") {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .glassSurface(shape = RoundedCornerShape(16.dp)),
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFF14161B)),
                                 ) {
                                     searchMatches.forEachIndexed { idx, user ->
                                         MinimalUserRow(
@@ -371,9 +370,9 @@ fun UserSearchScreen(
                                         )
                                         if (idx < searchMatches.lastIndex) {
                                             HorizontalDivider(
-                                                modifier = Modifier.padding(start = 68.dp),
+                                                modifier = Modifier.padding(start = 60.dp),
                                                 thickness = 0.5.dp,
-                                                color = Color.White.copy(alpha = 0.08f),
+                                                color = Color.White.copy(alpha = 0.06f),
                                             )
                                         }
                                     }
@@ -391,10 +390,10 @@ fun UserSearchScreen(
 private fun SectionLabel(text: String) {
     Text(
         text = text,
-        fontSize = 11.5.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Medium,
         color = PiccioColors.DarkTextSecondary,
-        letterSpacing = 0.6.sp,
+        letterSpacing = 0.5.sp,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
     )
 }
@@ -411,16 +410,14 @@ private fun MinimalUserRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .glassSurface(
-                    shape = CircleShape,
-                    fillColor = PiccioColors.GlassAvatarNeutral,
-                ),
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF22252C)),
             contentAlignment = Alignment.Center,
         ) {
             if (!user.avatarUrl.isNullOrBlank()) {
@@ -428,83 +425,75 @@ private fun MinimalUserRow(
                     model = user.avatarUrl,
                     contentDescription = user.bestName,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape),
+                    modifier = Modifier.fillMaxSize(),
                 )
             } else {
                 Text(
                     text = user.bestName.firstOrNull()?.uppercase() ?: "?",
-                    color = Color.White,
+                    color = Color(0xFFECEFF4),
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.sp,
+                    fontSize = 14.sp,
                 )
             }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = user.bestName,
                 fontWeight = FontWeight.Medium,
-                fontSize = 15.5.sp,
-                color = Color.White,
+                fontSize = 14.5.sp,
+                color = Color(0xFFECEFF4),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = "@${user.username}",
-                fontSize = 12.5.sp,
+                fontSize = 11.5.sp,
                 color = PiccioColors.DarkTextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         when (relation) {
-            SocialRelation.FRIEND -> Text(
-                text = "Friends",
-                color = Color(0xFF30D158),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(end = 6.dp),
-            )
+            SocialRelation.FRIEND -> Unit
             SocialRelation.OUTGOING_REQUEST -> Text(
                 text = "Pending",
                 color = PiccioColors.DarkTextSecondary,
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
                 modifier = Modifier.padding(end = 6.dp),
             )
             SocialRelation.BLOCKED -> Text(
                 text = "Blocked",
                 color = PiccioColors.Danger,
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
                 modifier = Modifier.padding(end = 6.dp),
             )
             SocialRelation.INCOMING_REQUEST -> Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(PiccioColors.IosBlue)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF1E4F5E))
                     .clickable(enabled = !isBusy, onClick = onFriendAction)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
             ) {
                 Text(
                     text = if (isBusy) "..." else "Accept",
-                    color = Color.White,
-                    fontSize = 12.sp,
+                    color = Color(0xFFECEFF4),
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
             SocialRelation.NONE -> Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.12f))
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.09f))
                     .clickable(enabled = !isBusy, onClick = onFriendAction)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
             ) {
                 Text(
                     text = if (isBusy) "..." else "Add",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFECEFF4),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
                 )
             }
         }
@@ -512,8 +501,8 @@ private fun MinimalUserRow(
         Icon(
             Icons.Rounded.ChevronRight,
             contentDescription = null,
-            tint = PiccioColors.DarkTextSecondary.copy(alpha = 0.6f),
-            modifier = Modifier.size(18.dp),
+            tint = PiccioColors.DarkTextSecondary.copy(alpha = 0.5f),
+            modifier = Modifier.size(16.dp),
         )
     }
 }
