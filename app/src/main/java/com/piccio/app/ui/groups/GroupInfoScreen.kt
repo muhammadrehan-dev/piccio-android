@@ -132,7 +132,20 @@ fun GroupInfoScreen(
 
     fun reload() {
         scope.launch {
-            if (detail == null) loading = true
+            if (detail == null) {
+                val cachedGroup = runCatching { container.db.getGroup(groupId) }.getOrNull()
+                val cachedMembers = runCatching { container.db.getGroupMembers(groupId) }.getOrDefault(emptyList())
+                if (cachedGroup != null) {
+                    detail = GroupDetail(group = cachedGroup, members = cachedMembers)
+                    contactAvatars = cachedMembers.associate { m ->
+                        m.userId to (m.avatarUrl?.takeIf { it.isNotBlank() }
+                            ?: runCatching { container.db.getContact(m.userId)?.avatarUrl }.getOrNull())
+                    }
+                    loading = false
+                } else {
+                    loading = true
+                }
+            }
             error = null
             runCatching { container.groupRepo.fetchGroupDetail(groupId) }
                 .onSuccess { d ->
@@ -165,8 +178,18 @@ fun GroupInfoScreen(
                             ChatRestriction.NOT_GROUP_MEMBER,
                         )
                         error = "You are no longer a member of this group"
-                    } else {
-                        error = err.message
+                        detail = null
+                    } else if (detail == null) {
+                        // Offline with no cached copy yet: hide harsh server error message
+                        val msg = err.message.orEmpty().lowercase()
+                        val isOffline = msg.contains("unable to reach") ||
+                            msg.contains("internet") ||
+                            msg.contains("network") ||
+                            msg.contains("timeout") ||
+                            msg.contains("connect")
+                        if (!isOffline) {
+                            error = err.message
+                        }
                     }
                     loading = false
                 }
@@ -372,7 +395,8 @@ fun GroupInfoScreen(
 
                     error != null && detail == null -> Text(
                         text = error!!,
-                        color = PiccioColors.Danger,
+                        color = PiccioColors.DarkTextSecondary,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier
                             .align(Alignment.Center)
                             .padding(24.dp),
@@ -406,9 +430,16 @@ fun GroupInfoScreen(
                                                 .size(96.dp)
                                                 .align(Alignment.Center)
                                                 .clip(CircleShape)
-                                                .background(PiccioColors.GlassAvatarNeutral),
+                                                .background(groupAvatarBrush(d.group.id)),
                                             contentAlignment = Alignment.Center,
                                         ) {
+                                            // Always render monogram underneath so slow/failed image loads never show a blank dark circle
+                                            Text(
+                                                text = groupInitials(d.group.name),
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 32.sp,
+                                            )
                                             if (groupAvatarUrl != null) {
                                                 AsyncImage(
                                                     model = groupAvatarUrl,
@@ -416,20 +447,6 @@ fun GroupInfoScreen(
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier.fillMaxSize(),
                                                 )
-                                            } else {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .background(groupAvatarBrush(d.group.id)),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    Text(
-                                                        text = groupInitials(d.group.name),
-                                                        color = Color.White,
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 32.sp,
-                                                    )
-                                                }
                                             }
                                             if (uploadingAvatar) {
                                                 Box(
@@ -1118,17 +1135,30 @@ private fun GroupActionTile(
 }
 
 private fun compressGroupAvatarJpeg(context: Context, uri: Uri): ByteArray {
-    val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        ?: error("Unable to read selected image")
-    val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
-        ?: error("Unsupported image format")
-    val side = min(decoded.width, decoded.height)
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    val minDim = min(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+    var sampleSize = 1
+    while (minDim / (sampleSize * 2) >= 360) sampleSize *= 2
+
+    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    val decoded = context.contentResolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, decodeOpts)
+    } ?: error("Unsupported image format")
+
+    val side = min(decoded.width, decoded.height).coerceAtLeast(1)
     val x = (decoded.width - side) / 2
     val y = (decoded.height - side) / 2
     val square = Bitmap.createBitmap(decoded, x, y, side, side)
-    val scaled = Bitmap.createScaledBitmap(square, 360, 360, true)
-    if (square !== decoded) square.recycle()
-    decoded.recycle()
+    if (square !== decoded) decoded.recycle()
+
+    val scaled = if (side > 360) {
+        Bitmap.createScaledBitmap(square, 360, 360, true).also {
+            if (it !== square) square.recycle()
+        }
+    } else {
+        square
+    }
 
     var quality = 84
     var result: ByteArray

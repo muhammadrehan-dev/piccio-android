@@ -41,6 +41,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -3226,6 +3228,7 @@ private fun LightMessageBubble(
         ) {
         Column(
             modifier = Modifier
+                .let { if (msg.replyTo != null) it.width(IntrinsicSize.Max) else it }
                 .clip(bubbleShape)
                 .background(if (isOut) ChatUiPalette.OutgoingBubble else ChatUiPalette.IncomingBubble)
                 .combinedClickable(
@@ -3324,38 +3327,44 @@ private fun LightMessageBubble(
                         .padding(
                             start = if (isImageMsg) 5.dp else 0.dp,
                             end = if (isImageMsg) 5.dp else 0.dp,
-                            bottom = 3.dp,
+                            bottom = 4.dp,
                         )
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.Black.copy(alpha = 0.22f))
-                        .clickable { onTapReplyQuote(reply.messageId) }
-                        .padding(horizontal = 7.dp, vertical = 3.5.dp),
+                        .height(IntrinsicSize.Min)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (isOut) Color.Black.copy(alpha = 0.24f)
+                            else Color.White.copy(alpha = 0.07f),
+                        )
+                        .clickable { onTapReplyQuote(reply.messageId) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(2.5.dp)
-                            .height(22.dp)
-                            .clip(RoundedCornerShape(2.dp))
+                            .width(3.5.dp)
+                            .fillMaxHeight()
                             .background(if (isOut) Color(0xFF7CEEFF) else ChatUiPalette.IosBlue),
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                    ) {
                         Text(
                             text = resolveReplySender(reply.senderUserId),
                             color = if (isOut) Color(0xFF7CEEFF) else ChatUiPalette.IosBlue,
-                            fontSize = 10.5.sp,
-                            lineHeight = 12.sp,
+                            fontSize = 11.5.sp,
+                            lineHeight = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        Spacer(Modifier.height(1.dp))
                         Text(
                             text = reply.preview,
-                            color = Color.White.copy(alpha = 0.78f),
-                            fontSize = 11.5.sp,
-                            lineHeight = 13.sp,
-                            maxLines = 1,
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -3649,7 +3658,6 @@ private fun LightMessageBubble(
             }
 
             val isCompactShortText = msg.media == null &&
-                msg.replyTo == null &&
                 !msg.isForwarded &&
                 msg.text.isNotBlank() &&
                 msg.text.length <= (if (msg.isEdited || msg.isStarred) 16 else 24) &&
@@ -3658,7 +3666,11 @@ private fun LightMessageBubble(
             if (!isVoiceOnly && !isImageOnly) {
                 if (isCompactShortText) {
                     val annotated = remember(msg.text, isOut) { buildLinkifiedText(msg.text, isOut) }
-                    Row(verticalAlignment = Alignment.Bottom) {
+                    Row(
+                        modifier = if (msg.replyTo != null) Modifier.fillMaxWidth() else Modifier,
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = if (msg.replyTo != null) Arrangement.SpaceBetween else Arrangement.Start,
+                    ) {
                         LinkableMessageText(
                             annotated = annotated,
                             modifier = Modifier.padding(bottom = 1.dp),

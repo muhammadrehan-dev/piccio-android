@@ -124,6 +124,7 @@ class GroupRepository(
             else -> JsonArray(emptyList())
         }
         val groups = PiccioJson.decodeFromJsonElement(ListSerializer(GroupInfo.serializer()), arr)
+            .map { it.copy(avatarUrl = normalizeAvatarUrl(it.avatarUrl)) }
         for (g in groups) {
             db.upsertGroup(g)
         }
@@ -233,8 +234,10 @@ class GroupRepository(
     }
 
     private suspend fun persistDetail(detail: GroupDetail) {
-        db.upsertGroup(detail.group, detail.members)
-        for (m in detail.members) {
+        val normalizedGroup = detail.group.copy(avatarUrl = normalizeAvatarUrl(detail.group.avatarUrl))
+        val normalizedMembers = detail.members.map { it.copy(avatarUrl = normalizeAvatarUrl(it.avatarUrl)) }
+        db.upsertGroup(normalizedGroup, normalizedMembers)
+        for (m in normalizedMembers) {
             if (!m.avatarUrl.isNullOrBlank() || m.username.isNotBlank()) {
                 runCatching {
                     db.upsertContact(
@@ -250,10 +253,20 @@ class GroupRepository(
         }
     }
 
+    private fun normalizeAvatarUrl(raw: String?): String? {
+        val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return when {
+            trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
+            trimmed.startsWith("/") -> "https://piccio.muhammadrehan-dev.me$trimmed"
+            else -> "https://piccio.muhammadrehan-dev.me/$trimmed"
+        }
+    }
+
     private fun parseGroupInfoResponse(raw: String): GroupInfo {
         val el = PiccioJson.parseToJsonElement(raw)
         val obj = el as? JsonObject
         val nested = obj?.get("group") as? JsonObject
-        return PiccioJson.decodeFromJsonElement(GroupInfo.serializer(), nested ?: el)
+        val parsed = PiccioJson.decodeFromJsonElement(GroupInfo.serializer(), nested ?: el)
+        return parsed.copy(avatarUrl = normalizeAvatarUrl(parsed.avatarUrl))
     }
 }
