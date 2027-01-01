@@ -14,8 +14,8 @@ android {
         applicationId = "com.piccio.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.9.12.7-beta"
+        versionCode = 2
+        versionName = "0.9.13.1-beta"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // Strip unused x86/x86_64 emulator native libs (~50% smaller APK & 2x faster installs)

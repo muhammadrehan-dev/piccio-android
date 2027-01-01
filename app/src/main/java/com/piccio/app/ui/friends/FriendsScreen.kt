@@ -62,7 +62,6 @@ import com.piccio.app.data.model.PublicUser
 import com.piccio.app.data.repository.FriendItem
 import com.piccio.app.ui.theme.GlassAmbientBackground
 import com.piccio.app.ui.theme.PiccioColors
-import com.piccio.app.ui.theme.glassSurface
 import kotlinx.coroutines.launch
 
 @Composable
@@ -116,23 +115,22 @@ fun FriendsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
                         text = "Friends",
-                        fontSize = 32.sp,
+                        fontSize = 30.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = Color(0xFFECEFF4),
                         letterSpacing = (-0.5).sp,
                     )
                     Box(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(Color(0x24FFFFFF))
-                            .border(0.7.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                            .background(Color.White.copy(alpha = 0.09f))
                             .clickable(onClick = onOpenUserSearch),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -145,54 +143,55 @@ fun FriendsScreen(
                     }
                 }
             } else {
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
                         .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
                         modifier = Modifier
+                            .align(Alignment.CenterStart)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable(onClick = onBack)
-                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                            .padding(horizontal = 2.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                             contentDescription = "Back",
-                            tint = PiccioColors.IosBlue,
+                            tint = PiccioColors.SoftActionIcon,
                             modifier = Modifier.size(30.dp),
                         )
-                        Text("Back", color = PiccioColors.IosBlue, fontSize = 16.sp)
                     }
-                    Spacer(Modifier.weight(1f))
                     Text(
                         text = "Friends",
-                        color = Color.White,
+                        color = Color(0xFFECEFF4),
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.align(Alignment.Center),
                     )
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = onOpenUserSearch) {
+                    IconButton(
+                        onClick = onOpenUserSearch,
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.PersonAdd,
                             contentDescription = "Add Friend",
                             tint = PiccioColors.SoftActionIcon,
-                            modifier = Modifier.size(21.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
             }
 
-            // Minimal iOS Segmented Tabs: Friends | Requests
+            // Minimal borderless iOS Segmented Tabs: Friends | Requests
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF14161B))
                     .padding(3.dp),
             ) {
                 val tabs = listOf(
@@ -204,16 +203,16 @@ fun FriendsScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(if (active) PiccioColors.GlassActiveNeutralFill else Color.Transparent)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) Color.White.copy(alpha = 0.13f) else Color.Transparent)
                             .clickable { selectedTab = idx }
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 7.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = label,
-                            color = if (active) Color.White else PiccioColors.DarkTextSecondary,
-                            fontSize = 14.sp,
+                            color = if (active) Color(0xFFECEFF4) else PiccioColors.DarkTextSecondary,
+                            fontSize = 13.5.sp,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
                         )
@@ -223,7 +222,11 @@ fun FriendsScreen(
 
             if (loading && friends.isEmpty() && incoming.isEmpty() && outgoing.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = PiccioColors.IosBlue, strokeWidth = 2.dp)
+                    CircularProgressIndicator(
+                        color = PiccioColors.SoftActionIcon,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
             } else {
                 LazyColumn(
@@ -231,10 +234,10 @@ fun FriendsScreen(
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
-                        top = 6.dp,
+                        top = 4.dp,
                         bottom = if (embeddedInTab) 112.dp else 20.dp,
                     ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (selectedTab == 0) {
                         if (friends.isNotEmpty()) {
@@ -242,12 +245,10 @@ fun FriendsScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(40.dp)
-                                        .glassSurface(
-                                            shape = RoundedCornerShape(13.dp),
-                                            fillColor = PiccioColors.GlassFillLight,
-                                        )
-                                        .padding(horizontal = 12.dp),
+                                        .height(38.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(Color(0xFF171A21))
+                                        .padding(horizontal = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
@@ -256,13 +257,13 @@ fun FriendsScreen(
                                         tint = PiccioColors.DarkTextSecondary,
                                         modifier = Modifier.size(18.dp),
                                     )
-                                    Spacer(Modifier.width(8.dp))
+                                    Spacer(Modifier.width(7.dp))
                                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                                         if (searchQuery.isEmpty()) {
                                             Text(
                                                 text = "Search friends",
                                                 color = PiccioColors.DarkTextSecondary,
-                                                fontSize = 14.5.sp,
+                                                fontSize = 14.sp,
                                                 maxLines = 1,
                                             )
                                         }
@@ -270,8 +271,8 @@ fun FriendsScreen(
                                             value = searchQuery,
                                             onValueChange = { searchQuery = it },
                                             singleLine = true,
-                                            textStyle = TextStyle(color = Color.White, fontSize = 14.5.sp),
-                                            cursorBrush = SolidColor(PiccioColors.IosBlue),
+                                            textStyle = TextStyle(color = Color(0xFFECEFF4), fontSize = 14.sp),
+                                            cursorBrush = SolidColor(PiccioColors.SoftActionIcon),
                                             modifier = Modifier.fillMaxWidth(),
                                         )
                                     }
@@ -294,54 +295,55 @@ fun FriendsScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .glassSurface(shape = RoundedCornerShape(20.dp))
-                                        .padding(vertical = 28.dp, horizontal = 20.dp),
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFF14161B))
+                                        .padding(vertical = 24.dp, horizontal = 20.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(52.dp)
+                                            .size(46.dp)
                                             .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.08f)),
+                                            .background(Color.White.copy(alpha = 0.07f)),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.PersonAdd,
                                             contentDescription = null,
                                             tint = PiccioColors.SoftActionIcon,
-                                            modifier = Modifier.size(25.dp),
+                                            modifier = Modifier.size(22.dp),
                                         )
                                     }
-                                    Spacer(Modifier.height(12.dp))
+                                    Spacer(Modifier.height(10.dp))
                                     Text(
                                         text = if (friends.isEmpty()) "No friends yet" else "No matching friends",
-                                        color = Color.White,
-                                        fontSize = 16.5.sp,
+                                        color = Color(0xFFECEFF4),
+                                        fontSize = 15.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
-                                    Spacer(Modifier.height(5.dp))
+                                    Spacer(Modifier.height(4.dp))
                                     Text(
                                         text = if (friends.isEmpty()) {
-                                            "Search people on Piccio to send a friend request."
+                                            "Enter someone's exact @username to add them."
                                         } else {
                                             "Try a different name or username."
                                         },
                                         color = PiccioColors.DarkTextSecondary,
-                                        fontSize = 13.5.sp,
+                                        fontSize = 12.5.sp,
                                     )
                                     if (friends.isEmpty()) {
-                                        Spacer(Modifier.height(16.dp))
+                                        Spacer(Modifier.height(14.dp))
                                         Box(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(PiccioColors.IosBlue)
+                                                .clip(RoundedCornerShape(11.dp))
+                                                .background(Color(0xFF1E4F5E))
                                                 .clickable(onClick = onOpenUserSearch)
-                                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                                                .padding(horizontal = 18.dp, vertical = 9.dp),
                                         ) {
                                             Text(
-                                                text = "Find People",
-                                                color = Color.White,
-                                                fontSize = 14.sp,
+                                                text = "Find by @username",
+                                                color = Color(0xFFECEFF4),
+                                                fontSize = 13.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                             )
                                         }
@@ -353,55 +355,55 @@ fun FriendsScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .glassSurface(shape = RoundedCornerShape(20.dp)),
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFF14161B)),
                                 ) {
                                     filteredFriends.forEachIndexed { idx, friend ->
                                         if (idx > 0) {
                                             HorizontalDivider(
                                                 thickness = 0.5.dp,
-                                                color = Color.White.copy(alpha = 0.08f),
-                                                modifier = Modifier.padding(start = 74.dp),
+                                                color = Color.White.copy(alpha = 0.06f),
+                                                modifier = Modifier.padding(start = 62.dp),
                                             )
                                         }
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clickable { onMessageFriend(friend.toPublicUser()) }
-                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                .padding(horizontal = 14.dp, vertical = 9.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Box(modifier = Modifier.size(48.dp)) {
+                                            Box(modifier = Modifier.size(38.dp)) {
                                                 FriendAvatarCircle(
                                                     name = friend.bestName,
                                                     avatarUrl = friend.avatarUrl,
-                                                    size = 48.dp,
+                                                    size = 38.dp,
                                                 )
                                                 if (friend.isOnline) {
                                                     Box(
                                                         modifier = Modifier
-                                                            .size(13.dp)
+                                                            .size(10.dp)
                                                             .align(Alignment.BottomEnd)
                                                             .clip(CircleShape)
                                                             .background(Color(0xFF30D158))
-                                                            .border(2.dp, Color(0xFF14161A), CircleShape),
+                                                            .border(1.8.dp, Color(0xFF14161B), CircleShape),
                                                     )
                                                 }
                                             }
-                                            Spacer(Modifier.width(12.dp))
+                                            Spacer(Modifier.width(10.dp))
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = friend.bestName,
-                                                    color = Color.White,
-                                                    fontSize = 16.sp,
-                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = Color(0xFFECEFF4),
+                                                    fontSize = 14.5.sp,
+                                                    fontWeight = FontWeight.Medium,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
-                                                Spacer(Modifier.height(2.dp))
                                                 Text(
                                                     text = if (friend.isOnline) "Online • @${friend.username}" else "@${friend.username}",
                                                     color = if (friend.isOnline) Color(0xFF30D158) else PiccioColors.DarkTextSecondary,
-                                                    fontSize = 13.sp,
+                                                    fontSize = 11.5.sp,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
@@ -409,25 +411,25 @@ fun FriendsScreen(
                                             Spacer(Modifier.width(6.dp))
                                             Box(
                                                 modifier = Modifier
-                                                    .size(34.dp)
+                                                    .size(32.dp)
                                                     .clip(CircleShape)
-                                                    .background(PiccioColors.IosBlue.copy(alpha = 0.18f))
+                                                    .background(Color.White.copy(alpha = 0.07f))
                                                     .clickable { onMessageFriend(friend.toPublicUser()) },
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Outlined.ChatBubbleOutline,
                                                     contentDescription = "Message",
-                                                    tint = PiccioColors.IosBlue,
-                                                    modifier = Modifier.size(17.dp),
+                                                    tint = PiccioColors.SoftActionIcon,
+                                                    modifier = Modifier.size(16.dp),
                                                 )
                                             }
                                             Spacer(Modifier.width(6.dp))
                                             Box(
                                                 modifier = Modifier
-                                                    .size(34.dp)
+                                                    .size(32.dp)
                                                     .clip(CircleShape)
-                                                    .background(Color.White.copy(alpha = 0.07f))
+                                                    .background(Color.White.copy(alpha = 0.05f))
                                                     .clickable { confirmRemoveFriend = friend },
                                                 contentAlignment = Alignment.Center,
                                             ) {
@@ -435,7 +437,7 @@ fun FriendsScreen(
                                                     imageVector = Icons.Outlined.PersonRemove,
                                                     contentDescription = "Remove Friend",
                                                     tint = PiccioColors.DarkTextSecondary,
-                                                    modifier = Modifier.size(17.dp),
+                                                    modifier = Modifier.size(16.dp),
                                                 )
                                             }
                                         }
@@ -444,15 +446,15 @@ fun FriendsScreen(
                             }
                         }
                     } else {
-                        // Requests Tab — Spacious iOS Request Cards (never wraps username!)
+                        // Requests Tab — Clean minimal iOS request rows
                         item(key = "incoming_header") {
                             Text(
-                                text = "INCOMING REQUESTS (${incoming.size})",
+                                text = "INCOMING (${incoming.size})",
                                 color = PiccioColors.DarkTextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.6.sp,
-                                modifier = Modifier.padding(start = 6.dp, top = 2.dp),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.5.sp,
+                                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
                             )
                         }
 
@@ -461,105 +463,119 @@ fun FriendsScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .glassSurface(shape = RoundedCornerShape(18.dp))
-                                        .padding(horizontal = 16.dp, vertical = 20.dp),
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFF14161B))
+                                        .padding(horizontal = 16.dp, vertical = 18.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
                                         text = "No incoming friend requests",
                                         color = PiccioColors.DarkTextSecondary,
-                                        fontSize = 14.sp,
+                                        fontSize = 13.sp,
                                     )
                                 }
                             }
                         } else {
-                            items(incoming.size, key = { "inc_${incoming[it].requestId}" }) { idx ->
-                                val req = incoming[idx]
-                                val isBusy = busyId == req.requestId
-                                Row(
+                            item(key = "incoming_card") {
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .glassSurface(shape = RoundedCornerShape(20.dp))
-                                        .padding(14.dp),
-                                    verticalAlignment = Alignment.Top,
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFF14161B)),
                                 ) {
-                                    FriendAvatarCircle(
-                                        name = req.bestName,
-                                        avatarUrl = req.avatarUrl,
-                                        size = 54.dp,
-                                    )
-                                    Spacer(Modifier.width(14.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = req.bestName,
-                                            color = Color.White,
-                                            fontSize = 16.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        if (req.username.isNotBlank()) {
-                                            Spacer(Modifier.height(2.dp))
-                                            Text(
-                                                text = "@${req.username}",
-                                                color = PiccioColors.DarkTextSecondary,
-                                                fontSize = 13.5.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                    incoming.forEachIndexed { idx, req ->
+                                        if (idx > 0) {
+                                            HorizontalDivider(
+                                                thickness = 0.5.dp,
+                                                color = Color.White.copy(alpha = 0.06f),
+                                                modifier = Modifier.padding(start = 62.dp),
                                             )
                                         }
-                                        Spacer(Modifier.height(11.dp))
+                                        val isBusy = busyId == req.requestId
                                         Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                                            verticalAlignment = Alignment.Top,
                                         ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(36.dp)
-                                                    .clip(RoundedCornerShape(11.dp))
-                                                    .background(PiccioColors.IosBlue)
-                                                    .clickable(enabled = !isBusy) {
-                                                        scope.launch {
-                                                            busyId = req.requestId
-                                                            runCatching { container.socialRepo.acceptFriendRequest(req.requestId) }
-                                                                .onSuccess { onShowMessage("You and ${req.bestName} are now friends") }
-                                                                .onFailure { onShowMessage("Failed: ${it.message}") }
-                                                            busyId = null
-                                                        }
-                                                    },
-                                                contentAlignment = Alignment.Center,
-                                            ) {
+                                            FriendAvatarCircle(
+                                                name = req.bestName,
+                                                avatarUrl = req.avatarUrl,
+                                                size = 40.dp,
+                                            )
+                                            Spacer(Modifier.width(11.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = if (isBusy) "..." else "Accept",
-                                                    color = Color.White,
-                                                    fontSize = 13.5.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                )
-                                            }
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(36.dp)
-                                                    .clip(RoundedCornerShape(11.dp))
-                                                    .background(Color.White.copy(alpha = 0.10f))
-                                                    .clickable(enabled = !isBusy) {
-                                                        scope.launch {
-                                                            busyId = req.requestId
-                                                            runCatching { container.socialRepo.declineFriendRequest(req.requestId) }
-                                                                .onSuccess { onShowMessage("Declined request") }
-                                                                .onFailure { onShowMessage("Failed: ${it.message}") }
-                                                            busyId = null
-                                                        }
-                                                    },
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Text(
-                                                    text = "Decline",
-                                                    color = Color(0xFFDDE1EA),
-                                                    fontSize = 13.5.sp,
+                                                    text = req.bestName,
+                                                    color = Color(0xFFECEFF4),
+                                                    fontSize = 14.5.sp,
                                                     fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                 )
+                                                if (req.username.isNotBlank()) {
+                                                    Text(
+                                                        text = "@${req.username}",
+                                                        color = PiccioColors.DarkTextSecondary,
+                                                        fontSize = 12.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                Spacer(Modifier.height(9.dp))
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .height(33.dp)
+                                                            .clip(RoundedCornerShape(9.dp))
+                                                            .background(Color(0xFF1E4F5E))
+                                                            .clickable(enabled = !isBusy) {
+                                                                scope.launch {
+                                                                    busyId = req.requestId
+                                                                    runCatching { container.socialRepo.acceptFriendRequest(req.requestId) }
+                                                                        .onSuccess { onShowMessage("You and ${req.bestName} are now friends") }
+                                                                        .onFailure { onShowMessage("Failed: ${it.message}") }
+                                                                    busyId = null
+                                                                }
+                                                            },
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Text(
+                                                            text = if (isBusy) "..." else "Accept",
+                                                            color = Color(0xFFECEFF4),
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                        )
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .height(33.dp)
+                                                            .clip(RoundedCornerShape(9.dp))
+                                                            .background(Color.White.copy(alpha = 0.08f))
+                                                            .clickable(enabled = !isBusy) {
+                                                                scope.launch {
+                                                                    busyId = req.requestId
+                                                                    runCatching { container.socialRepo.declineFriendRequest(req.requestId) }
+                                                                        .onSuccess { onShowMessage("Declined request") }
+                                                                        .onFailure { onShowMessage("Failed: ${it.message}") }
+                                                                    busyId = null
+                                                                }
+                                                            },
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Text(
+                                                            text = "Decline",
+                                                            color = Color(0xFFD6DBE4),
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.Medium,
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -570,41 +586,42 @@ fun FriendsScreen(
                         if (outgoing.isNotEmpty()) {
                             item(key = "outgoing_header") {
                                 Text(
-                                    text = "SENT REQUESTS (${outgoing.size})",
+                                    text = "SENT (${outgoing.size})",
                                     color = PiccioColors.DarkTextSecondary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.6.sp,
-                                    modifier = Modifier.padding(start = 6.dp, top = 6.dp),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    letterSpacing = 0.5.sp,
+                                    modifier = Modifier.padding(start = 4.dp, top = 4.dp),
                                 )
                             }
                             item(key = "outgoing_card") {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .glassSurface(shape = RoundedCornerShape(18.dp)),
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFF14161B)),
                                 ) {
                                     outgoing.forEachIndexed { idx, req ->
                                         if (idx > 0) {
                                             HorizontalDivider(
                                                 thickness = 0.5.dp,
-                                                color = Color.White.copy(alpha = 0.08f),
-                                                modifier = Modifier.padding(start = 70.dp),
+                                                color = Color.White.copy(alpha = 0.06f),
+                                                modifier = Modifier.padding(start = 62.dp),
                                             )
                                         }
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                .padding(horizontal = 14.dp, vertical = 9.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            FriendAvatarCircle(req.bestName, req.avatarUrl, size = 44.dp)
-                                            Spacer(Modifier.width(12.dp))
+                                            FriendAvatarCircle(req.bestName, req.avatarUrl, size = 36.dp)
+                                            Spacer(Modifier.width(10.dp))
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = req.bestName,
-                                                    color = Color.White,
-                                                    fontSize = 15.5.sp,
+                                                    color = Color(0xFFECEFF4),
+                                                    fontSize = 14.5.sp,
                                                     fontWeight = FontWeight.Medium,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
@@ -613,26 +630,18 @@ fun FriendsScreen(
                                                     Text(
                                                         text = "@${req.username}",
                                                         color = PiccioColors.DarkTextSecondary,
-                                                        fontSize = 13.sp,
+                                                        fontSize = 11.5.sp,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
                                                 }
                                             }
                                             Spacer(Modifier.width(8.dp))
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(Color.White.copy(alpha = 0.08f))
-                                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                                            ) {
-                                                Text(
-                                                    text = "Pending",
-                                                    color = PiccioColors.DarkTextSecondary,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                )
-                                            }
+                                            Text(
+                                                text = "Pending",
+                                                color = PiccioColors.DarkTextSecondary,
+                                                fontSize = 12.sp,
+                                            )
                                         }
                                     }
                                 }
@@ -648,7 +657,7 @@ fun FriendsScreen(
         AlertDialog(
             onDismissRequest = { confirmRemoveFriend = null },
             containerColor = PiccioColors.DarkCard,
-            title = { Text("Remove ${target.bestName}?", color = Color.White) },
+            title = { Text("Remove ${target.bestName}?", color = Color(0xFFECEFF4)) },
             text = {
                 Text(
                     "They will be removed from your friends list.",
@@ -666,12 +675,12 @@ fun FriendsScreen(
                         }
                     },
                 ) {
-                    Text("Remove", color = Color(0xFFFF453A))
+                    Text("Remove", color = PiccioColors.Danger)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmRemoveFriend = null }) {
-                    Text("Cancel", color = PiccioColors.IosBlue)
+                    Text("Cancel", color = PiccioColors.DarkTextSecondary)
                 }
             },
         )
@@ -682,14 +691,13 @@ fun FriendsScreen(
 private fun FriendAvatarCircle(
     name: String,
     avatarUrl: String?,
-    size: Dp = 44.dp,
+    size: Dp = 38.dp,
 ) {
     Box(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(PiccioColors.GlassAvatarNeutral)
-            .border(0.7.dp, Color.White.copy(alpha = 0.12f), CircleShape),
+            .background(Color(0xFF22252C)),
         contentAlignment = Alignment.Center,
     ) {
         if (!avatarUrl.isNullOrBlank()) {
@@ -702,7 +710,7 @@ private fun FriendAvatarCircle(
         } else {
             Text(
                 text = name.firstOrNull()?.uppercase() ?: "?",
-                color = Color.White,
+                color = Color(0xFFECEFF4),
                 fontWeight = FontWeight.SemiBold,
                 fontSize = (size.value * 0.36f).sp,
             )

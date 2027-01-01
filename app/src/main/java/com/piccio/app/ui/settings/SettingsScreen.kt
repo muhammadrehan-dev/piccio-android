@@ -12,8 +12,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.res.painterResource
-import com.piccio.app.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,23 +32,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.SmartToy
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.Style
-import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -71,24 +65,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
+import com.piccio.app.R
 import com.piccio.app.core.di.AppContainer
 import com.piccio.app.ui.games.ChessGameDialog
 import com.piccio.app.ui.games.ChessPlayMode
+import com.piccio.app.ui.games.OfflineGamesHubSheet
 import com.piccio.app.ui.games.OfflineLudoDialog
 import com.piccio.app.ui.games.OfflinePokerDialog
-import com.piccio.app.ui.theme.GlassCircleButton
 import com.piccio.app.ui.theme.PiccioColors
-import com.piccio.app.ui.theme.glassSurface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -112,7 +108,6 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val authState by container.authState.collectAsState()
-    val incomingRequests by container.socialRepo.incomingRequests.collectAsState()
     val blockedUsers by container.socialRepo.blockedUsers.collectAsState()
     val likedMusic by container.musicRepo.likedTracks.collectAsState()
     val offlineMusic by container.musicRepo.downloadedTracks.collectAsState()
@@ -124,6 +119,7 @@ fun SettingsScreen(
     var checkingOpk by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
     var showAvatarSheet by remember { mutableStateOf(false) }
+    var showGamesHub by remember { mutableStateOf(false) }
     var showOfflineChessBot by remember { mutableStateOf(false) }
     var showLearnChess by remember { mutableStateOf(false) }
     var showOfflinePoker by remember { mutableStateOf(false) }
@@ -192,49 +188,53 @@ fun SettingsScreen(
         checkingOpk = false
     }
 
+    val musicTrailing = remember(likedMusic.size, offlineMusic.size, musicHistoryTotal) {
+        when {
+            offlineMusic.isNotEmpty() -> "${offlineMusic.size} offline"
+            likedMusic.isNotEmpty() -> "${likedMusic.size} liked"
+            musicHistoryTotal > 0 -> "$musicHistoryTotal plays"
+            else -> null
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = bottomBarClearance),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = bottomBarClearance),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
             text = "Profile",
-            fontSize = 32.sp,
+            fontSize = 30.sp,
             fontWeight = FontWeight.Bold,
-            color = Color.White,
+            color = Color(0xFFECEFF4),
             letterSpacing = (-0.5).sp,
         )
 
-        // Clean uniform smoked OLED profile card
+        // Compact borderless iOS Profile Header Card
         if (user != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xFF14171D))
-                    .glassSurface(
-                        shape = RoundedCornerShape(20.dp),
-                        fillColor = Color(0xFF14171D),
-                        borderWidth = 0.6.dp,
-                    )
-                    .padding(14.dp),
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF14161B))
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Tappable avatar with camera badge overlay
                 Box(
                     modifier = Modifier
-                        .size(58.dp)
+                        .size(50.dp)
                         .clickable(enabled = !uploadingAvatar) { showAvatarSheet = true },
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(56.dp)
+                            .size(48.dp)
+                            .align(Alignment.Center)
                             .clip(CircleShape)
-                            .background(PiccioColors.GlassAvatarNeutral),
+                            .background(Color(0xFF22252C)),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (!user.avatarUrl.isNullOrBlank()) {
@@ -242,30 +242,27 @@ fun SettingsScreen(
                                 model = user.avatarUrl,
                                 contentDescription = "Profile Photo",
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape),
+                                modifier = Modifier.fillMaxSize(),
                             )
                         } else {
                             Text(
                                 user.bestName.firstOrNull()?.uppercase() ?: "?",
-                                fontSize = 22.sp,
+                                fontSize = 19.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
+                                color = Color(0xFFECEFF4),
                             )
                         }
                         if (uploadingAvatar) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .clip(CircleShape)
                                     .background(Color.Black.copy(alpha = 0.55f)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 CircularProgressIndicator(
                                     strokeWidth = 2.dp,
-                                    color = Color.White,
-                                    modifier = Modifier.size(22.dp),
+                                    color = Color(0xFFECEFF4),
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
@@ -273,45 +270,53 @@ fun SettingsScreen(
 
                     Box(
                         modifier = Modifier
-                            .size(22.dp)
+                            .size(19.dp)
                             .align(Alignment.BottomEnd)
                             .clip(CircleShape)
-                            .background(Color(0xFF262930))
-                            .border(1.5.dp, Color(0xFF14171D), CircleShape),
+                            .background(Color(0xFF262A34))
+                            .border(1.5.dp, Color(0xFF14161B), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             Icons.Outlined.PhotoCamera,
                             contentDescription = "Change Photo",
                             tint = PiccioColors.SoftActionIcon,
-                            modifier = Modifier.size(12.dp),
+                            modifier = Modifier.size(10.dp),
                         )
                     }
                 }
 
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = user.bestName,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 17.5.sp,
-                        color = Color.White,
+                        fontSize = 16.5.sp,
+                        color = Color(0xFFECEFF4),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = "@${user.username}",
-                        fontSize = 13.5.sp,
+                        fontSize = 12.5.sp,
                         color = PiccioColors.DarkTextSecondary,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                GlassCircleButton(onClick = { showEditDialog = true }, size = 34.dp) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.07f))
+                        .clickable { showEditDialog = true },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
                         Icons.Rounded.Edit,
-                        "Edit Name",
+                        contentDescription = "Edit Name",
                         tint = PiccioColors.SoftActionIcon,
-                        modifier = Modifier.size(17.dp),
+                        modifier = Modifier.size(15.dp),
                     )
                 }
             }
@@ -320,286 +325,151 @@ fun SettingsScreen(
         if (statusBanner != null) {
             Text(
                 text = statusBanner!!,
-                fontSize = 12.5.sp,
-                color = if (statusBanner!!.startsWith("Photo upload failed")) PiccioColors.Danger else PiccioColors.IosBlueLight,
-                modifier = Modifier.padding(horizontal = 6.dp),
+                fontSize = 12.sp,
+                color = if (statusBanner!!.startsWith("Photo upload failed")) PiccioColors.Danger else Color(0xFF5EEAD4),
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
 
-        // Section 1: Account & Privacy (uniform iOS grouped card, crisp icon tiles, single-line subtitles)
+        // Section 1: Minimal Borderless iOS Settings Group
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF14171D)),
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF14161B)),
         ) {
-            SettingsRowItem(
-                icon = Icons.Rounded.Lock,
-                iconBg = PiccioColors.SubtleTileBg,
+            MinimalProfileRow(
+                icon = Icons.Outlined.Lock,
                 title = "Privacy & Blocked",
-                subtitle = if (blockedUsers.isNotEmpty()) "${blockedUsers.size} blocked • Groups & calls" else "Groups, messages & blocked",
+                trailingText = if (blockedUsers.isNotEmpty()) "${blockedUsers.size} blocked" else null,
                 onClick = onOpenPrivacySettings,
             )
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = Color.White.copy(alpha = 0.07f),
-                modifier = Modifier.padding(start = 58.dp),
-            )
-            SettingsRowItem(
-                icon = Icons.Rounded.Group,
-                iconBg = PiccioColors.SubtleTileBg,
-                title = "Friends & Requests",
-                subtitle = if (incomingRequests.isNotEmpty()) "${incomingRequests.size} pending request(s)" else "Friends list & requests",
-                subtitleColor = if (incomingRequests.isNotEmpty()) PiccioColors.SoftActionIcon else PiccioColors.DarkTextSecondary,
-                badgeCount = incomingRequests.size,
-                onClick = onOpenFriends,
-            )
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = Color.White.copy(alpha = 0.07f),
-                modifier = Modifier.padding(start = 58.dp),
-            )
-            SettingsRowItem(
-                icon = Icons.Rounded.Devices,
-                iconBg = PiccioColors.SubtleTileBg,
-                title = "Linked Devices & Piccio Web",
-                subtitle = "Scan QR to link web companion",
+            ProfileHairline()
+            MinimalProfileRow(
+                icon = Icons.Outlined.Devices,
+                title = "Linked Devices",
                 onClick = onOpenLinkedDevices,
             )
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = Color.White.copy(alpha = 0.07f),
-                modifier = Modifier.padding(start = 58.dp),
-            )
-            SettingsRowItem(
-                icon = Icons.Rounded.Star,
-                iconBg = PiccioColors.SubtleTileBg,
+            ProfileHairline()
+            MinimalProfileRow(
+                icon = Icons.Outlined.StarOutline,
                 title = "Starred Messages",
-                subtitle = "Bookmarked messages on this device",
                 onClick = onOpenStarredMessages,
             )
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = Color.White.copy(alpha = 0.07f),
-                modifier = Modifier.padding(start = 58.dp),
-            )
-            val musicSub = buildString {
-                val parts = mutableListOf<String>()
-                if (likedMusic.isNotEmpty()) parts.add("${likedMusic.size} liked")
-                if (offlineMusic.isNotEmpty()) parts.add("${offlineMusic.size} offline")
-                if (musicHistoryTotal > 0) parts.add("$musicHistoryTotal plays")
-                append(
-                    if (parts.isNotEmpty()) parts.joinToString(" • ")
-                    else "History, liked, offline & taste",
-                )
-            }
-            SettingsRowItem(
-                icon = Icons.Rounded.LibraryMusic,
-                iconBg = PiccioColors.SubtleTileBg,
-                title = "Music Library & Taste",
-                subtitle = musicSub,
+            ProfileHairline()
+            MinimalProfileRow(
+                icon = Icons.Outlined.LibraryMusic,
+                title = "Music Library",
+                trailingText = musicTrailing,
                 onClick = onOpenMusicLibrary,
             )
-        }
-
-        // Section: Offline Games & Practice (completely separate from online chat games)
-        Text(
-            text = "OFFLINE GAMES & PRACTICE",
-            color = PiccioColors.DarkTextSecondary,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.8.sp,
-            modifier = Modifier.padding(start = 10.dp, top = 4.dp),
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF14171D)),
-        ) {
-            SettingsRowItem(
-                icon = Icons.Rounded.SmartToy,
-                iconBg = PiccioColors.SubtleTileBg,
-                title = "Chess vs Bots",
-                subtitle = "Play offline against 4 AI bots with live tips",
-                onClick = { showOfflineChessBot = true },
-            )
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = Color.White.copy(alpha = 0.07f),
-                modifier = Modifier.padding(start = 58.dp),
-            )
-            SettingsRowItem(
-                icon = Icons.Rounded.School,
-                iconBg = PiccioColors.SubtleTileBg,
-                title = "Learn Chess",
-                subtitle = "8 interactive Coach lessons & chess terms",
-                onClick = { showLearnChess = true },
-            )
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = Color.White.copy(alpha = 0.07f),
-                modifier = Modifier.padding(start = 58.dp),
-            )
-            SettingsRowItem(
-                icon = Icons.Rounded.Style,
-                iconBg = PiccioColors.SubtleTileBg,
-                title = "Poker vs Bots",
-                subtitle = "Offline Texas Hold'em table with AI players",
-                onClick = { showOfflinePoker = true },
-            )
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = Color.White.copy(alpha = 0.07f),
-                modifier = Modifier.padding(start = 58.dp),
-            )
-            SettingsRowItem(
-                icon = Icons.Rounded.Casino,
-                iconBg = PiccioColors.SubtleTileBg,
-                title = "Ludo vs Bots",
-                subtitle = "Offline 2–4 player Ludo against AI bots",
-                onClick = { showOfflineLudo = true },
+            ProfileHairline()
+            MinimalProfileRow(
+                icon = Icons.Outlined.SportsEsports,
+                title = "Games & Practice",
+                onClick = { showGamesHub = true },
             )
         }
 
-        // Section 2: Security & Encryption
+        // Section 2: Security & About
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF14171D)),
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF14161B)),
         ) {
-            SettingsRowItem(
-                icon = Icons.Rounded.Security,
-                iconBg = PiccioColors.SubtleTileBg,
-                title = "Two-Factor Auth (2FA)",
-                subtitle = "Authenticator app protection",
+            MinimalProfileRow(
+                icon = Icons.Outlined.Shield,
+                title = "Two-Factor Auth",
                 onClick = onOpenTwoFactor,
             )
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = Color.White.copy(alpha = 0.07f),
-                modifier = Modifier.padding(start = 58.dp),
-            )
-            SettingsRowItem(
-                icon = Icons.Rounded.VerifiedUser,
-                iconBg = PiccioColors.SubtleTileBg,
+            ProfileHairline()
+            MinimalProfileRow(
+                icon = Icons.Outlined.VerifiedUser,
                 title = "Safety Numbers",
-                subtitle = "Verify E2EE identity keys",
                 onClick = onOpenSafetyNumbers,
             )
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = Color.White.copy(alpha = 0.07f),
-                modifier = Modifier.padding(start = 58.dp),
-            )
+            ProfileHairline()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .clickable(enabled = !checkingOpk) {
+                        scope.launch {
+                            checkingOpk = true
+                            val c = container.authRepo.checkAndReplenishPreKeys()
+                            if (c >= 0) opkCount = c
+                            checkingOpk = false
+                        }
+                    }
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(PiccioColors.SubtleTileBg),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.VpnKey,
-                        contentDescription = null,
-                        tint = PiccioColors.SoftActionIcon,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Outlined.VpnKey,
+                    contentDescription = null,
+                    tint = PiccioColors.SoftActionIcon,
+                    modifier = Modifier.size(19.dp),
+                )
                 Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Encryption Keys",
-                        fontSize = 15.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color.White,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = opkCount?.let { "$it PreKeys ready on server" } ?: "Tap to verify PreKeys",
-                        fontSize = 12.5.sp,
-                        color = PiccioColors.DarkTextSecondary,
-                        maxLines = 1,
-                    )
-                }
+                Text(
+                    text = "Encryption Keys",
+                    fontSize = 14.5.sp,
+                    color = Color(0xFFECEFF4),
+                    modifier = Modifier.weight(1f),
+                )
                 if (checkingOpk) {
                     CircularProgressIndicator(
-                        strokeWidth = 2.dp,
+                        strokeWidth = 1.8.dp,
                         color = PiccioColors.SoftActionIcon,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(15.dp),
                     )
                 } else {
                     Text(
-                        text = "Check",
-                        color = PiccioColors.SoftActionIcon,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .clickable {
-                                scope.launch {
-                                    checkingOpk = true
-                                    val c = container.authRepo.checkAndReplenishPreKeys()
-                                    if (c >= 0) opkCount = c
-                                    checkingOpk = false
-                                }
-                            }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        text = opkCount?.let { "$it ready" } ?: "Check",
+                        color = PiccioColors.DarkTextSecondary,
+                        fontSize = 12.5.sp,
                     )
                 }
             }
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = Color.White.copy(alpha = 0.07f),
-                modifier = Modifier.padding(start = 58.dp),
-            )
-            SettingsRowItem(
-                icon = Icons.Rounded.Info,
-                iconBg = PiccioColors.SubtleTileBg,
+            ProfileHairline()
+            MinimalProfileRow(
+                icon = Icons.Outlined.Info,
                 title = "About Piccio",
-                subtitle = "Beta 0.9.12.7 • Creator & data safety",
+                trailingText = "0.9.13.1",
                 onClick = onOpenAbout,
             )
         }
 
-        Spacer(Modifier.height(4.dp))
-
+        // Section 3: Slim Borderless Log Out Row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
-                .glassSurface(
-                    shape = RoundedCornerShape(20.dp),
-                    fillColor = PiccioColors.Danger.copy(alpha = 0.14f),
-                    borderBrush = Brush.linearGradient(
-                        listOf(
-                            PiccioColors.Danger.copy(alpha = 0.55f),
-                            PiccioColors.Danger.copy(alpha = 0.18f),
-                        ),
-                    ),
-                )
-                .clickable { container.logout() },
-            horizontalArrangement = Arrangement.Center,
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF14161B))
+                .clickable { container.logout() }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.AutoMirrored.Rounded.Logout, null, tint = PiccioColors.Danger)
-            Spacer(Modifier.width(8.dp))
-            Text("Log Out", color = PiccioColors.Danger, fontWeight = FontWeight.SemiBold)
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Logout,
+                contentDescription = null,
+                tint = PiccioColors.Danger,
+                modifier = Modifier.size(19.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = "Log Out",
+                color = PiccioColors.Danger,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Medium,
+            )
         }
 
-        // Minimal Piccio brand mark & copyright footer
+        // Clean frameless Piccio watermark footer
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 8.dp)
+                .padding(top = 6.dp)
                 .clickable(onClick = onOpenAbout),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -610,86 +480,122 @@ fun SettingsScreen(
                 Image(
                     painter = painterResource(id = R.drawable.ic_piccio_mark),
                     contentDescription = "Piccio",
-                    alpha = 0.65f,
-                    modifier = Modifier.size(18.dp),
+                    alpha = 0.55f,
+                    modifier = Modifier.size(15.dp),
                 )
-                Spacer(Modifier.width(7.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "Piccio Beta 0.9.12.7 • End-to-End Encrypted",
-                    fontSize = 12.sp,
-                    color = PiccioColors.DarkTextSecondary.copy(alpha = 0.8f),
+                    text = "Piccio Beta 0.9.13.1 • E2EE",
+                    fontSize = 11.5.sp,
+                    color = PiccioColors.DarkTextSecondary.copy(alpha = 0.7f),
                 )
             }
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = "Copyright © 2026 CH4_Ezio",
-                fontSize = 11.5.sp,
-                color = PiccioColors.DarkTextSecondary.copy(alpha = 0.65f),
+                fontSize = 11.sp,
+                color = PiccioColors.DarkTextSecondary.copy(alpha = 0.58f),
+            )
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = "Copyright © 2026 Moonlit Haze",
+                fontSize = 11.sp,
+                color = PiccioColors.DarkTextSecondary.copy(alpha = 0.52f),
             )
         }
+    }
+
+    if (showGamesHub) {
+        OfflineGamesHubSheet(
+            onPlayChessBots = { showOfflineChessBot = true },
+            onLearnChess = { showLearnChess = true },
+            onPlayPokerBots = { showOfflinePoker = true },
+            onPlayLudoBots = { showOfflineLudo = true },
+            onDismiss = { showGamesHub = false },
+        )
     }
 
     if (showAvatarSheet && user != null) {
         ModalBottomSheet(
             onDismissRequest = { showAvatarSheet = false },
-            containerColor = Color(0xF5161618),
+            containerColor = Color(0xFA14161B),
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            dragHandle = {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp, bottom = 8.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.22f)),
+                )
+            },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    "Profile Photo",
-                    fontSize = 16.sp,
+                    text = "Profile Photo",
+                    fontSize = 15.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    modifier = Modifier.padding(bottom = 4.dp),
+                    color = Color(0xFFECEFF4),
+                    modifier = Modifier.padding(start = 4.dp),
                 )
-                AvatarSheetAction(
-                    icon = Icons.Rounded.Image,
-                    label = "Choose from Photos",
-                    tint = PiccioColors.IosBlue,
-                    onClick = {
-                        showAvatarSheet = false
-                        galleryLauncher.launch("image/*")
-                    },
-                )
-                AvatarSheetAction(
-                    icon = Icons.Outlined.PhotoCamera,
-                    label = "Take Photo",
-                    tint = Color.White,
-                    onClick = {
-                        showAvatarSheet = false
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                            PackageManager.PERMISSION_GRANTED
-                        ) {
-                            launchAvatarCamera()
-                        } else {
-                            cameraPermLauncher.launch(Manifest.permission.CAMERA)
-                        }
-                    },
-                )
-                if (!user.avatarUrl.isNullOrBlank()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF1A1D24)),
+                ) {
                     AvatarSheetAction(
-                        icon = Icons.Outlined.DeleteOutline,
-                        label = "Remove Photo",
-                        tint = PiccioColors.Danger,
+                        icon = Icons.Rounded.Image,
+                        label = "Choose from Photos",
+                        tint = Color(0xFFECEFF4),
                         onClick = {
                             showAvatarSheet = false
-                            scope.launch {
-                                uploadingAvatar = true
-                                statusBanner = null
-                                runCatching { container.deleteAvatar() }
-                                    .onSuccess { statusBanner = "Profile photo removed" }
-                                    .onFailure { statusBanner = "Photo upload failed: ${it.message}" }
-                                uploadingAvatar = false
+                            galleryLauncher.launch("image/*")
+                        },
+                    )
+                    ProfileHairline()
+                    AvatarSheetAction(
+                        icon = Icons.Outlined.PhotoCamera,
+                        label = "Take Photo",
+                        tint = Color(0xFFECEFF4),
+                        onClick = {
+                            showAvatarSheet = false
+                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                                PackageManager.PERMISSION_GRANTED
+                            ) {
+                                launchAvatarCamera()
+                            } else {
+                                cameraPermLauncher.launch(Manifest.permission.CAMERA)
                             }
                         },
                     )
+                    if (!user.avatarUrl.isNullOrBlank()) {
+                        ProfileHairline()
+                        AvatarSheetAction(
+                            icon = Icons.Outlined.DeleteOutline,
+                            label = "Remove Photo",
+                            tint = PiccioColors.Danger,
+                            onClick = {
+                                showAvatarSheet = false
+                                scope.launch {
+                                    uploadingAvatar = true
+                                    statusBanner = null
+                                    runCatching { container.deleteAvatar() }
+                                        .onSuccess { statusBanner = "Profile photo removed" }
+                                        .onFailure { statusBanner = "Photo upload failed: ${it.message}" }
+                                    uploadingAvatar = false
+                                }
+                            },
+                        )
+                    }
                 }
-                Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -699,7 +605,7 @@ fun SettingsScreen(
         AlertDialog(
             containerColor = PiccioColors.DarkCard,
             onDismissRequest = { showEditDialog = false },
-            title = { Text("Edit Display Name", color = Color.White) },
+            title = { Text("Edit Display Name", color = Color(0xFFECEFF4)) },
             text = {
                 OutlinedTextField(
                     value = nameInput,
@@ -718,10 +624,12 @@ fun SettingsScreen(
                             }
                         }
                     },
-                ) { Text("Save", color = PiccioColors.IosBlue) }
+                ) { Text("Save", color = Color(0xFF5EEAD4), fontWeight = FontWeight.SemiBold) }
             },
             dismissButton = {
-                TextButton(onClick = { showEditDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showEditDialog = false }) {
+                    Text("Cancel", color = PiccioColors.DarkTextSecondary)
+                }
             },
         )
     }
@@ -758,8 +666,64 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun ProfileHairline() {
+    HorizontalDivider(
+        thickness = 0.5.dp,
+        color = Color.White.copy(alpha = 0.06f),
+        modifier = Modifier.padding(start = 46.dp),
+    )
+}
+
+@Composable
+private fun MinimalProfileRow(
+    icon: ImageVector,
+    title: String,
+    trailingText: String? = null,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = PiccioColors.SoftActionIcon,
+            modifier = Modifier.size(19.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = title,
+            fontSize = 14.5.sp,
+            color = Color(0xFFECEFF4),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (!trailingText.isNullOrBlank()) {
+            Text(
+                text = trailingText,
+                fontSize = 12.5.sp,
+                color = PiccioColors.DarkTextSecondary,
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(4.dp))
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = PiccioColors.DarkTextSecondary.copy(alpha = 0.55f),
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+@Composable
 private fun AvatarSheetAction(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     tint: Color,
     onClick: () -> Unit,
@@ -767,14 +731,13 @@ private fun AvatarSheetAction(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .glassSurface(shape = RoundedCornerShape(14.dp), fillColor = PiccioColors.GlassFillLight)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(14.dp))
-        Text(label, color = tint, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(label, color = tint, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -782,82 +745,7 @@ private fun AvatarSheetAction(
  * Decodes, center-crops to a square, scales to 320x320, and compresses to JPEG <= 450 KB
  * (matching backend POST /api/v1/auth/me/avatar <= 512 KB requirement).
  */
-@Composable
-private fun SettingsRowItem(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    iconBg: Color,
-    title: String,
-    subtitle: String,
-    subtitleColor: Color = PiccioColors.DarkTextSecondary,
-    badgeCount: Int = 0,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(iconBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = PiccioColors.SoftActionIcon,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = Color.White,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                fontSize = 12.5.sp,
-                color = subtitleColor,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
-        }
-        if (badgeCount > 0) {
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(PiccioColors.IosBlue)
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
-            ) {
-                Text(
-                    text = "$badgeCount",
-                    color = Color.White,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Spacer(Modifier.width(6.dp))
-        }
-        Icon(
-            imageVector = Icons.Rounded.ChevronRight,
-            contentDescription = null,
-            tint = PiccioColors.DarkTextSecondary.copy(alpha = 0.65f),
-            modifier = Modifier.size(19.dp),
-        )
-    }
-}
-
 private fun compressSquareAvatarJpeg(context: Context, uri: Uri): ByteArray {
-    // 1. Probe bounds to avoid OOM on 3 GB RAM phones when picking 12 MP+ photos
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
     val minDim = min(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
@@ -873,11 +761,11 @@ private fun compressSquareAvatarJpeg(context: Context, uri: Uri): ByteArray {
     val x = (raw.width - side) / 2
     val y = (raw.height - side) / 2
     val cropped = Bitmap.createBitmap(raw, x, y, side, side)
-    if (cropped != raw) raw.recycle()
+    if (cropped !== raw) raw.recycle()
 
     val scaled = if (side > 360) {
         Bitmap.createScaledBitmap(cropped, 360, 360, true).also {
-            if (it != cropped) cropped.recycle()
+            if (it !== cropped) cropped.recycle()
         }
     } else {
         cropped

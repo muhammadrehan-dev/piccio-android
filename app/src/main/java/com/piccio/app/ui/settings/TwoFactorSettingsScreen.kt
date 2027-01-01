@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,14 +21,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -53,7 +50,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -125,125 +121,125 @@ fun TwoFactorSettingsScreen(
                 .navigationBarsPadding(),
         ) {
             // Minimal iOS Top Bar
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
                     .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
                     modifier = Modifier
+                        .align(Alignment.CenterStart)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable(onClick = onBack)
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                        .padding(horizontal = 2.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                         contentDescription = "Back",
-                        tint = PiccioColors.IosBlue,
+                        tint = PiccioColors.SoftActionIcon,
                         modifier = Modifier.size(30.dp),
                     )
-                    Text("Settings", color = PiccioColors.IosBlue, fontSize = 16.sp)
                 }
-                Spacer(Modifier.weight(1f))
                 Text(
                     text = "Two-Factor Auth",
-                    color = Color.White,
+                    color = Color(0xFFECEFF4),
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.Center),
                 )
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.width(76.dp))
             }
 
             if (loading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = PiccioColors.IosBlue, strokeWidth = 2.dp)
+                    CircularProgressIndicator(
+                        color = PiccioColors.SoftActionIcon,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
             } else {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Status card
+                    // Minimal borderless status card
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color(0xFF14171D))
-                            .border(0.6.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
-                            .padding(20.dp),
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF14161B))
+                            .padding(horizontal = 18.dp, vertical = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(64.dp)
+                                .size(50.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (totpEnabled) Color(0xFF30D158).copy(alpha = 0.16f)
-                                    else PiccioColors.IosBlue.copy(alpha = 0.16f),
+                                    if (totpEnabled) Color(0xFF30D158).copy(alpha = 0.14f)
+                                    else Color(0xFF222630),
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = if (totpEnabled) Icons.Rounded.CheckCircle else Icons.Rounded.Security,
                                 contentDescription = null,
-                                tint = if (totpEnabled) Color(0xFF30D158) else PiccioColors.IosBlue,
-                                modifier = Modifier.size(34.dp),
+                                tint = if (totpEnabled) Color(0xFF30D158) else PiccioColors.SoftActionIcon,
+                                modifier = Modifier.size(26.dp),
                             )
                         }
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(10.dp))
                         Text(
                             text = if (totpEnabled) "2FA Authenticator Enabled" else "Protect Your Account",
-                            color = Color.White,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFECEFF4),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center,
                         )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             text = if (totpEnabled) {
                                 "Every new login requires a 6-digit code from your authenticator app (Google Authenticator, Authy, 1Password, or Bitwarden)."
                             } else {
-                                "Add a second layer of security with a TOTP authenticator app so nobody can sign in even if they learn your password."
+                                "Add a second layer of security with a TOTP authenticator app so nobody can sign in with your password alone."
                             },
                             color = PiccioColors.DarkTextSecondary,
-                            fontSize = 13.5.sp,
-                            lineHeight = 19.sp,
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.5.sp,
                             textAlign = TextAlign.Center,
                         )
                     }
 
                     if (totpEnabled) {
+                        // Clean borderless iOS destructive row
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(PiccioColors.Danger.copy(alpha = 0.16f))
-                                .border(0.8.dp, PiccioColors.Danger.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-                                .clickable(enabled = !busy) { showDisableDialog = true },
+                                .background(Color(0xFF14161B))
+                                .clickable(enabled = !busy) { showDisableDialog = true }
+                                .padding(vertical = 13.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = "Disable Two-Factor Auth",
                                 color = PiccioColors.Danger,
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium,
                             )
                         }
                     } else if (setupData == null) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(PiccioColors.IosBlue)
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(Color(0xFF1E4F5E))
                                 .clickable(enabled = !busy) {
                                     scope.launch {
                                         busy = true
@@ -257,15 +253,15 @@ fun TwoFactorSettingsScreen(
                         ) {
                             if (busy) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    color = Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                    color = Color(0xFFECEFF4),
                                     strokeWidth = 2.dp,
                                 )
                             } else {
                                 Text(
                                     text = "Set Up Authenticator App",
-                                    color = Color.White,
-                                    fontSize = 16.sp,
+                                    color = Color(0xFFECEFF4),
+                                    fontSize = 14.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
@@ -276,27 +272,26 @@ fun TwoFactorSettingsScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(Color(0xFF14171D))
-                                .border(0.6.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
-                                .padding(16.dp),
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF14161B))
+                                .padding(14.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Text(
                                 text = "1. Scan QR or copy secret key",
-                                color = Color.White,
-                                fontSize = 15.5.sp,
+                                color = Color(0xFFECEFF4),
+                                fontSize = 14.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             qrBitmap?.let { bmp ->
                                 Box(
                                     modifier = Modifier
-                                        .size(208.dp)
-                                        .clip(RoundedCornerShape(16.dp))
+                                        .size(196.dp)
+                                        .clip(RoundedCornerShape(14.dp))
                                         .background(Color.White)
-                                        .padding(12.dp),
+                                        .padding(10.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Image(
@@ -310,8 +305,8 @@ fun TwoFactorSettingsScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF1C2028))
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(Color(0xFF1B1F27))
                                     .clickable {
                                         clipboard.setText(AnnotatedString(setup.secret))
                                         onShowMessage("Secret key copied")
@@ -321,17 +316,17 @@ fun TwoFactorSettingsScreen(
                             ) {
                                 Text(
                                     text = setup.secret,
-                                    color = Color.White,
+                                    color = Color(0xFFECEFF4),
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.5.sp,
                                     modifier = Modifier.weight(1f),
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Icon(
                                     imageVector = Icons.Rounded.ContentCopy,
                                     contentDescription = "Copy Secret",
-                                    tint = PiccioColors.IosBlue,
-                                    modifier = Modifier.size(18.dp),
+                                    tint = PiccioColors.SoftActionIcon,
+                                    modifier = Modifier.size(17.dp),
                                 )
                             }
                         }
@@ -340,16 +335,15 @@ fun TwoFactorSettingsScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(Color(0xFF14171D))
-                                .border(0.6.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
-                                .padding(16.dp),
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF14161B))
+                                .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Text(
                                 text = "2. Enter 6-digit code to verify",
-                                color = Color.White,
-                                fontSize = 15.5.sp,
+                                color = Color(0xFFECEFF4),
+                                fontSize = 14.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             OtpDigitBoxes(
@@ -359,11 +353,11 @@ fun TwoFactorSettingsScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(
-                                        if (verifyCode.length == 6 && !busy) PiccioColors.IosBlue
-                                        else PiccioColors.IosBlue.copy(alpha = 0.4f),
+                                        if (verifyCode.length == 6 && !busy) Color(0xFF1E4F5E)
+                                        else Color(0xFF1B1F27),
                                     )
                                     .clickable(enabled = verifyCode.length == 6 && !busy) {
                                         scope.launch {
@@ -385,8 +379,8 @@ fun TwoFactorSettingsScreen(
                             ) {
                                 Text(
                                     text = if (busy) "Verifying..." else "Verify & Enable",
-                                    color = Color.White,
-                                    fontSize = 15.5.sp,
+                                    color = if (verifyCode.length == 6 && !busy) Color(0xFFECEFF4) else PiccioColors.DarkTextSecondary,
+                                    fontSize = 14.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
@@ -404,8 +398,8 @@ fun TwoFactorSettingsScreen(
             title = {
                 Text(
                     "Save Recovery Codes",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFECEFF4),
+                    fontWeight = FontWeight.SemiBold,
                 )
             },
             text = {
@@ -413,15 +407,14 @@ fun TwoFactorSettingsScreen(
                     Text(
                         "Save these single-use backup codes in a safe place. They let you sign in if you lose access to your authenticator app.",
                         color = PiccioColors.DarkTextSecondary,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
                     )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF0E1117))
-                            .border(0.7.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                            .background(Color(0xFF101318))
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -433,9 +426,9 @@ fun TwoFactorSettingsScreen(
                                 pair.forEach { rc ->
                                     Text(
                                         text = rc,
-                                        color = Color(0xFF7CEEFF),
+                                        color = Color(0xFF5EEAD4),
                                         fontFamily = FontFamily.Monospace,
-                                        fontSize = 13.sp,
+                                        fontSize = 12.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.weight(1f),
                                         textAlign = TextAlign.Center,
@@ -449,7 +442,7 @@ fun TwoFactorSettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
+                            .background(Color.White.copy(alpha = 0.07f))
                             .clickable {
                                 clipboard.setText(AnnotatedString(recoveryCodesToSave.joinToString("\n")))
                                 recoveryCodesSavedChecked = true
@@ -462,15 +455,15 @@ fun TwoFactorSettingsScreen(
                         Icon(
                             imageVector = Icons.Rounded.ContentCopy,
                             contentDescription = "Copy All",
-                            tint = PiccioColors.IosBlue,
-                            modifier = Modifier.size(16.dp),
+                            tint = PiccioColors.SoftActionIcon,
+                            modifier = Modifier.size(15.dp),
                         )
                         Spacer(Modifier.width(7.dp))
                         Text(
                             text = "Copy All Codes",
-                            color = PiccioColors.IosBlue,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFECEFF4),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
                     Row(
@@ -485,13 +478,13 @@ fun TwoFactorSettingsScreen(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
                             tint = if (recoveryCodesSavedChecked) Color(0xFF30D158) else PiccioColors.DarkTextSecondary,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(17.dp),
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = "I have saved these codes safely",
-                            color = Color.White,
-                            fontSize = 13.sp,
+                            color = Color(0xFFECEFF4),
+                            fontSize = 12.5.sp,
                         )
                     }
                 }
@@ -506,7 +499,7 @@ fun TwoFactorSettingsScreen(
                 ) {
                     Text(
                         "Done",
-                        color = if (recoveryCodesSavedChecked) PiccioColors.IosBlue else PiccioColors.DarkTextSecondary,
+                        color = if (recoveryCodesSavedChecked) Color(0xFF5EEAD4) else PiccioColors.DarkTextSecondary,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -518,13 +511,13 @@ fun TwoFactorSettingsScreen(
         AlertDialog(
             containerColor = PiccioColors.DarkCard,
             onDismissRequest = { showDisableDialog = false },
-            title = { Text("Disable 2FA", color = Color.White, fontWeight = FontWeight.SemiBold) },
+            title = { Text("Disable 2FA", color = Color(0xFFECEFF4), fontWeight = FontWeight.SemiBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         "Confirm your password and current 6-digit authenticator code.",
                         color = PiccioColors.DarkTextSecondary,
-                        fontSize = 13.5.sp,
+                        fontSize = 13.sp,
                     )
                     OutlinedTextField(
                         value = disablePassword,
@@ -533,14 +526,14 @@ fun TwoFactorSettingsScreen(
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = PiccioColors.IosBlue,
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
+                            focusedTextColor = Color(0xFFECEFF4),
+                            unfocusedTextColor = Color(0xFFECEFF4),
+                            focusedBorderColor = Color(0xFF5EEAD4),
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = "6-digit authenticator code",
                         color = PiccioColors.DarkTextSecondary,
@@ -576,7 +569,7 @@ fun TwoFactorSettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showDisableDialog = false }) {
-                    Text("Cancel", color = PiccioColors.IosBlue)
+                    Text("Cancel", color = PiccioColors.DarkTextSecondary)
                 }
             },
         )
