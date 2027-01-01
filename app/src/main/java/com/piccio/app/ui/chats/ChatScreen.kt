@@ -162,6 +162,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -595,6 +596,8 @@ fun ChatScreen(
                     when {
                         rel.isBlockedByThem || rel.reason == "blocked_by_user" ->
                             container.chatEngine.setRestriction(conversationId, ChatRestriction.BLOCKED_BY_PEER)
+                        rel.reason == "user_logged_out" || !rel.peerHasActiveDevice ->
+                            container.chatEngine.setRestriction(conversationId, ChatRestriction.USER_LOGGED_OUT)
                         rel.reason == "friends_only" ->
                             container.chatEngine.setRestriction(conversationId, ChatRestriction.FRIENDS_ONLY)
                         rel.canMessage ->
@@ -1078,13 +1081,13 @@ fun ChatScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                             contentDescription = "Back",
-                            tint = ChatUiPalette.IosBlue,
+                            tint = ChatUiPalette.HeaderActionIcon,
                             modifier = Modifier.size(30.dp),
                         )
                         if (otherUnreadCount > 0) {
                             Text(
                                 text = if (otherUnreadCount > 99) "99+" else "$otherUnreadCount",
-                                color = ChatUiPalette.IosBlue,
+                                color = ChatUiPalette.HeaderActionIcon,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Normal,
                             )
@@ -1163,14 +1166,18 @@ fun ChatScreen(
 
                     // Play & Music Jam Hub + Video & Voice call icons (refined minimal iOS soft white)
                     val isNotGroupMember = isGroup && activeRestriction == ChatRestriction.NOT_GROUP_MEMBER
+                    val isPeerLoggedOut = !isGroup && activeRestriction == ChatRestriction.USER_LOGGED_OUT
                     val callsDisabled = isPeerBlocked ||
                         activeRestriction == ChatRestriction.BLOCKED_BY_PEER ||
+                        isPeerLoggedOut ||
                         isNotGroupMember
                     IconButton(
                         onClick = {
                             dismissKeyboard()
                             if (isNotGroupMember) {
                                 onShowMessage("You are no longer a member of this group")
+                            } else if (isPeerLoggedOut) {
+                                onShowMessage("This person is not on Piccio right now until they log back in")
                             } else {
                                 showActivitiesSheet = true
                             }
@@ -1180,7 +1187,7 @@ fun ChatScreen(
                         Icon(
                             imageVector = Icons.Rounded.SportsEsports,
                             contentDescription = "Music & Games",
-                            tint = if (isNotGroupMember) ChatUiPalette.SecondaryText else ChatUiPalette.HeaderActionIcon,
+                            tint = if (isNotGroupMember || isPeerLoggedOut) ChatUiPalette.SecondaryText else ChatUiPalette.HeaderActionIcon,
                             modifier = Modifier.size(21.dp),
                         )
                     }
@@ -1188,6 +1195,7 @@ fun ChatScreen(
                         dismissKeyboard()
                         when {
                             isNotGroupMember -> onShowMessage("You are no longer a member of this group")
+                            isPeerLoggedOut -> onShowMessage("This person is not on Piccio right now until they log back in")
                             isPeerBlocked -> onShowMessage("Unblock $title to place a video call")
                             activeRestriction == ChatRestriction.BLOCKED_BY_PEER ->
                                 onShowMessage("$title has blocked you. You can't call.")
@@ -1205,6 +1213,7 @@ fun ChatScreen(
                         dismissKeyboard()
                         when {
                             isNotGroupMember -> onShowMessage("You are no longer a member of this group")
+                            isPeerLoggedOut -> onShowMessage("This person is not on Piccio right now until they log back in")
                             isPeerBlocked -> onShowMessage("Unblock $title to place a voice call")
                             activeRestriction == ChatRestriction.BLOCKED_BY_PEER ->
                                 onShowMessage("$title has blocked you. You can't call.")
@@ -1510,7 +1519,10 @@ fun ChatScreen(
                                         }
                                     },
                                     onSwipeReply = {
-                                        if (!msg.isDeleted && activeRestriction != ChatRestriction.NOT_GROUP_MEMBER) {
+                                        if (!msg.isDeleted &&
+                                            activeRestriction != ChatRestriction.NOT_GROUP_MEMBER &&
+                                            activeRestriction != ChatRestriction.USER_LOGGED_OUT
+                                        ) {
                                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                                             editingMessage = null
                                             replyingToMessage = msg
@@ -1754,6 +1766,22 @@ fun ChatScreen(
                             )
                         }
                     }
+                } else if (activeRestriction == ChatRestriction.USER_LOGGED_OUT && !isGroup) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 15.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "This person is not on Piccio right now until they log back in",
+                            color = ChatUiPalette.SecondaryText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 18.sp,
+                        )
+                    }
                 } else if (activeRestriction == ChatRestriction.BLOCKED_BY_PEER) {
                     Box(
                         modifier = Modifier
@@ -1944,14 +1972,14 @@ fun ChatScreen(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(CircleShape)
-                                        .background(ChatUiPalette.IosBlue)
+                                        .background(Color.White)
                                         .clickable { sendVoiceRecording() },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Rounded.Send,
                                         contentDescription = "Send Voice Note",
-                                        tint = Color.White,
+                                        tint = Color(0xFF0A0C10),
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -2050,14 +2078,14 @@ fun ChatScreen(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(CircleShape)
-                                        .background(ChatUiPalette.IosBlue)
+                                        .background(Color.White)
                                         .clickable { sendVoiceRecording() },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Rounded.Send,
                                         contentDescription = "Send Voice Note",
-                                        tint = Color.White,
+                                        tint = Color(0xFF0A0C10),
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -2129,7 +2157,7 @@ fun ChatScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Add,
                                         contentDescription = "Attach",
-                                        tint = ChatUiPalette.IosBlue,
+                                        tint = ChatUiPalette.HeaderActionIcon,
                                         modifier = Modifier.size(28.dp),
                                     )
                                 }
@@ -2168,7 +2196,7 @@ fun ChatScreen(
                                             fontSize = 15.5.sp,
                                             lineHeight = 20.sp,
                                         ),
-                                        cursorBrush = SolidColor(ChatUiPalette.IosBlue),
+                                        cursorBrush = SolidColor(ChatUiPalette.HeaderActionIcon),
                                         maxLines = 5,
                                         decorationBox = { innerTextField ->
                                             Box(
@@ -2197,7 +2225,7 @@ fun ChatScreen(
                                     Icon(
                                         imageVector = if (showEmojiPicker) Icons.Outlined.Keyboard else Icons.Outlined.SentimentSatisfied,
                                         contentDescription = if (showEmojiPicker) "Keyboard" else "Emoji Picker",
-                                        tint = ChatUiPalette.IosBlue,
+                                        tint = ChatUiPalette.HeaderActionIcon,
                                         modifier = Modifier
                                             .size(23.dp)
                                             .clickable {
@@ -2224,7 +2252,7 @@ fun ChatScreen(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(ChatUiPalette.IosBlue)
+                                        .background(Color.White)
                                         .clickable {
                                             val textToSend = inputText.trim()
                                             val editTarget = editingMessage
@@ -2265,7 +2293,7 @@ fun ChatScreen(
                                     Icon(
                                         imageVector = if (isEditingNow) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.Send,
                                         contentDescription = if (isEditingNow) "Save Edit" else "Send",
-                                        tint = Color.White,
+                                        tint = Color(0xFF0A0C10),
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
@@ -2288,7 +2316,7 @@ fun ChatScreen(
                                         Icon(
                                             imageVector = Icons.Outlined.PhotoCamera,
                                             contentDescription = "Camera",
-                                            tint = ChatUiPalette.IosBlue,
+                                            tint = ChatUiPalette.HeaderActionIcon,
                                             modifier = Modifier.size(24.dp),
                                         )
                                     }
@@ -2306,7 +2334,7 @@ fun ChatScreen(
                                             scaleY = micScale
                                         }
                                         .clip(CircleShape)
-                                        .background(if (isHolding) ChatUiPalette.IosBlue else Color.Transparent)
+                                        .background(if (isHolding) Color.White else Color.Transparent)
                                         .pointerInput(Unit) {
                                             awaitEachGesture {
                                                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -2372,7 +2400,7 @@ fun ChatScreen(
                                     Icon(
                                         imageVector = if (isHolding) Icons.Rounded.Mic else Icons.Outlined.Mic,
                                         contentDescription = "Record Voice Message",
-                                        tint = if (isHolding) Color.White else ChatUiPalette.IosBlue,
+                                        tint = if (isHolding) Color(0xFF0A0C10) else ChatUiPalette.HeaderActionIcon,
                                         modifier = Modifier.size(if (isHolding) 21.dp else 24.dp),
                                     )
                                 }
@@ -3443,11 +3471,6 @@ private fun LightMessageBubble(
             val isVoiceOnly = msg.kind == MessageKind.AUDIO && msg.media != null && msg.text.isBlank()
             if (msg.kind == MessageKind.AUDIO && msg.media != null) {
                 val isPlayed = msg.status == MessageStatus.READ
-                val micBadgeTint = when {
-                    isOut && isPlayed -> ChatUiPalette.ReadBlueTick
-                    !isOut && !isPlayed -> ChatUiPalette.ReadBlueTick
-                    else -> timeColor
-                }
                 val totalSec = msg.media.durationMs?.let { (it / 1000L).toInt().coerceAtLeast(1) } ?: 1
                 val displayDur = if (isVoiceActive) {
                     ChatMessage.formatDuration(playElapsedSec)
@@ -3456,10 +3479,11 @@ private fun LightMessageBubble(
                 }
                 val barAmps = remember(msg.id) {
                     val base = listOf(
-                        0.28f, 0.50f, 0.78f, 0.44f, 0.68f, 0.94f, 0.58f, 0.36f,
-                        0.86f, 0.64f, 0.48f, 1.00f, 0.72f, 0.40f, 0.82f, 0.58f,
-                        0.44f, 0.90f, 0.68f, 0.36f, 0.62f, 0.48f, 0.76f, 0.52f,
-                        0.88f, 0.42f, 0.66f, 0.54f, 0.34f, 0.46f,
+                        0.22f, 0.45f, 0.72f, 0.38f, 0.62f, 0.90f, 0.54f, 0.30f,
+                        0.82f, 0.60f, 0.42f, 0.96f, 0.68f, 0.34f, 0.78f, 0.52f,
+                        0.38f, 0.88f, 0.64f, 0.32f, 0.58f, 0.44f, 0.74f, 0.48f,
+                        0.84f, 0.36f, 0.62f, 0.50f, 0.28f, 0.46f, 0.70f, 0.36f,
+                        0.52f, 0.26f,
                     )
                     val shift = (msg.id.hashCode() and 0x7fff) % base.size
                     List(base.size) { i -> base[(i + shift) % base.size] }
@@ -3470,34 +3494,31 @@ private fun LightMessageBubble(
                     0
                 }
 
-                // Pixel-aligned WhatsApp voice bubble:
-                // Tap or drag ANYWHERE on the waveform to play / scrub from that exact position!
+                // Minimal iMessage / iOS voice note bubble:
+                // Crisp white circular play button, fine rounded waveform bars, tap/drag to scrub
                 Row(
                     modifier = Modifier
-                        .width(248.dp)
-                        .padding(vertical = 2.dp),
+                        .width(224.dp)
+                        .padding(vertical = 1.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
-                            .background(
-                                if (isOut) Color.White.copy(alpha = 0.18f)
-                                else ChatUiPalette.IosBlue.copy(alpha = 0.22f),
-                            )
+                            .background(Color.White)
                             .clickable(onClick = onToggleVoice),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = if (isOut) Color.White else ChatUiPalette.IosBlue,
-                            modifier = Modifier.size(23.dp),
+                            tint = if (isOut) Color(0xFF0C5261) else Color(0xFF14161B),
+                            modifier = Modifier.size(19.dp),
                         )
                     }
 
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(9.dp))
 
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
@@ -3507,7 +3528,7 @@ private fun LightMessageBubble(
                             Canvas(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(26.dp)
+                                    .height(21.dp)
                                     .pointerInput(msg.id) {
                                         detectTapGestures { offset ->
                                             if (size.width > 0) {
@@ -3525,18 +3546,18 @@ private fun LightMessageBubble(
                                     },
                             ) {
                                 val count = barAmps.size
-                                val barW = 2.4.dp.toPx()
-                                val gap = ((size.width - count * barW) / (count - 1).coerceAtLeast(1)).coerceAtLeast(1.5f)
+                                val barW = 1.8.dp.toPx()
+                                val gap = ((size.width - count * barW) / (count - 1).coerceAtLeast(1)).coerceAtLeast(1.2f)
                                 val cy = size.height / 2f
-                                val activeColor = ChatUiPalette.ReadBlueTick
-                                val idleColor = if (isPlayed && !isOut) {
-                                    Color.White.copy(alpha = 0.36f)
+                                val activeColor = Color.White
+                                val idleColor = if (isOut) {
+                                    Color.White.copy(alpha = 0.42f)
                                 } else {
-                                    Color.White.copy(alpha = 0.62f)
+                                    Color.White.copy(alpha = 0.34f)
                                 }
                                 for (i in 0 until count) {
                                     val x = i * (barW + gap) + barW / 2f
-                                    val h = (size.height * 0.84f * barAmps[i]).coerceIn(3.5.dp.toPx(), size.height * 0.84f)
+                                    val h = (size.height * 0.86f * barAmps[i]).coerceIn(2.6.dp.toPx(), size.height * 0.86f)
                                     drawLine(
                                         color = if (isVoiceActive && i <= filledBars) activeColor else idleColor,
                                         start = Offset(x, cy - h / 2f),
@@ -3545,21 +3566,19 @@ private fun LightMessageBubble(
                                         cap = StrokeCap.Round,
                                     )
                                 }
-                                // Sleek WhatsApp scrubber thumb dot at the live playback position
                                 if (isVoiceActive) {
                                     val thumbX = (playProgress.coerceIn(0f, 1f) * size.width)
-                                        .coerceIn(4.dp.toPx(), size.width - 4.dp.toPx())
+                                        .coerceIn(3.5.dp.toPx(), size.width - 3.5.dp.toPx())
                                     drawCircle(
                                         color = Color.White,
-                                        radius = 4.6.dp.toPx(),
+                                        radius = 3.6.dp.toPx(),
                                         center = Offset(thumbX, cy),
                                     )
                                 }
                             }
 
-                            Spacer(Modifier.width(8.dp))
-
                             if (isVoiceActive) {
+                                Spacer(Modifier.width(7.dp))
                                 val speedLabel = when {
                                     playbackSpeed >= 1.9f -> "2x"
                                     playbackSpeed >= 1.4f -> "1.5x"
@@ -3567,49 +3586,53 @@ private fun LightMessageBubble(
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color.White.copy(alpha = 0.20f))
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color.White.copy(alpha = 0.16f))
                                         .clickable(onClick = onCycleSpeed)
-                                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
                                         text = speedLabel,
                                         color = Color.White,
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        lineHeight = 13.sp,
+                                        lineHeight = 12.sp,
                                     )
                                 }
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Mic,
-                                    contentDescription = if (isPlayed) "Listened" else "Unplayed",
-                                    tint = micBadgeTint,
-                                    modifier = Modifier.size(18.dp),
-                                )
                             }
                         }
 
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(2.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text(
-                                text = displayDur,
-                                fontSize = 11.sp,
-                                lineHeight = 13.sp,
-                                color = timeColor,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (!isOut && !isPlayed && !isVoiceActive) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(ChatUiPalette.ReadBlueTick),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                }
+                                Text(
+                                    text = displayDur,
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 12.sp,
+                                    color = timeColor,
+                                )
+                            }
                             if (isVoiceOnly) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = timeStr,
-                                        fontSize = 10.5.sp,
-                                        lineHeight = 13.sp,
+                                        fontSize = 10.sp,
+                                        lineHeight = 12.sp,
                                         color = timeColor,
                                     )
                                     if (isOut) {
@@ -3635,7 +3658,7 @@ private fun LightMessageBubble(
                     Icon(
                         Icons.AutoMirrored.Rounded.InsertDriveFile,
                         contentDescription = null,
-                        tint = ChatUiPalette.IosBlue,
+                        tint = ChatUiPalette.HeaderActionIcon,
                     )
                     Spacer(Modifier.width(8.dp))
                     Column {

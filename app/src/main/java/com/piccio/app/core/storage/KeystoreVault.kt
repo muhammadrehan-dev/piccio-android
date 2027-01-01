@@ -159,7 +159,9 @@ class KeystoreVault(context: Context) {
         System.arraycopy(iv, 0, combined, 0, iv.size)
         System.arraycopy(ciphertext, 0, combined, iv.size, ciphertext.size)
         val encoded = Base64.encodeToString(combined, Base64.NO_WRAP)
-        prefs.edit().putString(KEY_BLOB, encoded).apply()
+        // Synchronous commit() guarantees rotated refresh_token is flushed to disk BEFORE
+        // any caller retries requests or the process can crash/be killed.
+        prefs.edit().putString(KEY_BLOB, encoded).commit()
     }
 
     private fun readFromDisk(): VaultSnapshot {

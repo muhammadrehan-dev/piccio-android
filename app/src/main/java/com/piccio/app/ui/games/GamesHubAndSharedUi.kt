@@ -35,12 +35,15 @@ import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Timer
@@ -94,7 +97,7 @@ private val HubCard = Color(0xFF1A1F28)
 private val HubMuted = Color(0xFF8E95A3)
 
 /**
- * Sleek dark glass launcher sheet inside ChatScreen for Music Jam & Multiplayer Games.
+ * Minimal dark iOS sheet inside ChatScreen for Music Jam & Multiplayer Games.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,80 +109,198 @@ fun ActivitiesLauncherSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = HubBg,
+        containerColor = Color(0xFA14161B),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 8.dp)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.22f)),
+            )
+        },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 26.dp),
+                .padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.SportsEsports, null, tint = PiccioColors.IosBlue, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Play & Listen Together",
-                        color = Color.White,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Rounded.Close, "Close", tint = HubMuted)
-                }
-            }
-
-            ActivityTileRow(
-                icon = Icons.Rounded.MusicNote,
-                iconBg = Color(0xFF0A84FF),
-                title = "Music Jam",
-                subtitle = "Search free songs & listen synced to the millisecond",
-                onClick = {
-                    onDismiss()
-                    onOpenMusicJam()
-                },
+            Text(
+                text = "Play & Listen",
+                color = Color.White,
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 4.dp),
             )
 
-            if (isGroup) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF1A1D24)),
+            ) {
                 ActivityTileRow(
-                    icon = Icons.Rounded.Style,
-                    iconBg = Color(0xFF1E8E6E),
-                    title = "Texas Hold'em Poker",
-                    subtitle = "Group table with 20,000-chip economy & chip lending",
+                    icon = Icons.Rounded.MusicNote,
+                    title = "Music Jam",
+                    subtitle = "Listen synced together",
                     onClick = {
                         onDismiss()
-                        onOpenGame(ActiveGameKind.POKER)
+                        onOpenMusicJam()
+                    },
+                )
+                if (isGroup) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 56.dp),
+                        thickness = 0.5.dp,
+                        color = Color.White.copy(alpha = 0.07f),
+                    )
+                    ActivityTileRow(
+                        icon = Icons.Rounded.Style,
+                        title = "Texas Hold'em Poker",
+                        subtitle = "Group table • 20,000-chip economy",
+                        onClick = {
+                            onDismiss()
+                            onOpenGame(ActiveGameKind.POKER)
+                        },
+                    )
+                }
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 56.dp),
+                    thickness = 0.5.dp,
+                    color = Color.White.copy(alpha = 0.07f),
+                )
+                ActivityTileRow(
+                    icon = Icons.Rounded.GridOn,
+                    title = "1v1 Live Chess",
+                    subtitle = if (isGroup) "Challenge a member • others spectate" else "Live 1v1 FIDE Chess",
+                    onClick = {
+                        onDismiss()
+                        onOpenGame(ActiveGameKind.CHESS)
+                    },
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 56.dp),
+                    thickness = 0.5.dp,
+                    color = Color.White.copy(alpha = 0.07f),
+                )
+                ActivityTileRow(
+                    icon = Icons.Rounded.Casino,
+                    title = "Ludo",
+                    subtitle = "Up to 4 players • live dice",
+                    onClick = {
+                        onDismiss()
+                        onOpenGame(ActiveGameKind.LUDO)
                     },
                 )
             }
+        }
+    }
+}
 
-            ActivityTileRow(
-                icon = Icons.Rounded.GridOn,
-                iconBg = Color(0xFF81B64C),
-                title = "1v1 Live Chess",
-                subtitle = if (isGroup) "Challenge any group member while others spectate" else "Live 1v1 FIDE Chess match",
-                onClick = {
-                    onDismiss()
-                    onOpenGame(ActiveGameKind.CHESS)
-                },
+/**
+ * Minimal dark iOS Offline Games & Practice Hub opened from the Chats header Gaming button.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OfflineGamesHubSheet(
+    onPlayChessBots: () -> Unit,
+    onLearnChess: () -> Unit,
+    onPlayPokerBots: () -> Unit,
+    onPlayLudoBots: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFA14161B),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 8.dp)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.22f)),
+            )
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "Games & Practice",
+                color = Color.White,
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 4.dp),
             )
 
-            ActivityTileRow(
-                icon = Icons.Rounded.Casino,
-                iconBg = Color(0xFFD97706),
-                title = "Ludo (Up to 4 Players)",
-                subtitle = "Server-authoritative dice, captures & home stretch",
-                onClick = {
-                    onDismiss()
-                    onOpenGame(ActiveGameKind.LUDO)
-                },
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF1A1D24)),
+            ) {
+                ActivityTileRow(
+                    icon = Icons.Rounded.SmartToy,
+                    title = "Chess vs Bots",
+                    subtitle = "4 offline AI bots with live tips",
+                    onClick = {
+                        onDismiss()
+                        onPlayChessBots()
+                    },
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 56.dp),
+                    thickness = 0.5.dp,
+                    color = Color.White.copy(alpha = 0.07f),
+                )
+                ActivityTileRow(
+                    icon = Icons.Rounded.School,
+                    title = "Learn Chess",
+                    subtitle = "8 interactive Coach lessons",
+                    onClick = {
+                        onDismiss()
+                        onLearnChess()
+                    },
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 56.dp),
+                    thickness = 0.5.dp,
+                    color = Color.White.copy(alpha = 0.07f),
+                )
+                ActivityTileRow(
+                    icon = Icons.Rounded.Style,
+                    title = "Poker vs Bots",
+                    subtitle = "Offline Texas Hold'em table",
+                    onClick = {
+                        onDismiss()
+                        onPlayPokerBots()
+                    },
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 56.dp),
+                    thickness = 0.5.dp,
+                    color = Color.White.copy(alpha = 0.07f),
+                )
+                ActivityTileRow(
+                    icon = Icons.Rounded.Casino,
+                    title = "Ludo vs Bots",
+                    subtitle = "Offline 2–4 player Ludo",
+                    onClick = {
+                        onDismiss()
+                        onPlayLudoBots()
+                    },
+                )
+            }
         }
     }
 }
@@ -187,7 +308,6 @@ fun ActivitiesLauncherSheet(
 @Composable
 private fun ActivityTileRow(
     icon: ImageVector,
-    iconBg: Color,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
@@ -195,27 +315,30 @@ private fun ActivityTileRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(HubCard)
-            .border(0.7.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(iconBg),
+                .size(32.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(Color(0xFF262A34)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
+            Icon(icon, null, tint = PiccioColors.SoftActionIcon, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = HubMuted, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = HubMuted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = HubMuted.copy(alpha = 0.6f),
+            modifier = Modifier.size(17.dp),
+        )
     }
 }
 

@@ -249,9 +249,9 @@ class AuthRepository(
     }
 
     suspend fun searchUsers(query: String): List<PublicUser> {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) return emptyList()
-        val encoded = URLEncoder.encode(trimmed, "UTF-8")
+        val cleaned = query.trim().removePrefix("@").trim()
+        if (cleaned.isEmpty()) return emptyList()
+        val encoded = URLEncoder.encode(cleaned, "UTF-8")
         val raw = apiClient.getString("/users/search?q=$encoded")
         val elem = PiccioJson.parseToJsonElement(raw)
         val arr = when (elem) {
@@ -259,11 +259,13 @@ class AuthRepository(
             is JsonObject -> elem["users"]?.jsonArray ?: JsonArray(emptyList())
             else -> JsonArray(emptyList())
         }
-        val users = PiccioJson.decodeFromJsonElement(ListSerializer(PublicUser.serializer()), arr)
-        for (u in users) {
+        // Privacy: strictly enforce exact whole-username match so Piccio never enumerates or leaks accounts
+        val exactMatches = PiccioJson.decodeFromJsonElement(ListSerializer(PublicUser.serializer()), arr)
+            .filter { it.username.equals(cleaned, ignoreCase = true) }
+        for (u in exactMatches) {
             db.upsertContact(u)
         }
-        return users
+        return exactMatches
     }
 
     private val lastProfileRefreshAtMs = ConcurrentHashMap<String, Long>()
@@ -276,23 +278,13 @@ class AuthRepository(
         lastProfileRefreshAtMs[userId] = now
 
         val existing = db.getContact(userId)
-        val queryCandidates = buildList {
-            existing?.username?.trim()?.takeIf { it.length >= 2 }?.let { add(it) }
-            existing?.displayName?.trim()?.takeIf { it.length >= 2 }?.let { add(it) }
-            if (isEmpty()) {
-                add("a")
-                add("e")
-            }
-        }.distinct()
-
-        for (q in queryCandidates) {
-            val found = runCatching { searchUsers(q) }
-                .getOrDefault(emptyList())
-                .firstOrNull { it.id == userId }
-            if (found != null) {
-                db.upsertContact(found)
-                return found
-            }
+        val exactUsername = existing?.username?.trim()?.takeIf { it.isNotEmpty() } ?: return existing
+        val found = runCatching { searchUsers(exactUsername) }
+            .getOrDefault(emptyList())
+            .firstOrNull { it.id == userId }
+        if (found != null) {
+            db.upsertContact(found)
+            return found
         }
         return existing
     }

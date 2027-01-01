@@ -4,6 +4,7 @@ import android.util.Log
 import com.piccio.app.core.config.AppConfig
 import com.piccio.app.core.crypto.SignalEngine
 import com.piccio.app.core.network.ApiClient
+import com.piccio.app.core.network.PiccioApiException
 import com.piccio.app.core.network.WebSocketClient
 import com.piccio.app.core.network.WsConnectionState
 import com.piccio.app.core.storage.KeystoreVault
@@ -53,6 +54,7 @@ enum class ChatRestriction {
     FRIENDS_ONLY,
     GROUP_ADMINS_ONLY,
     NOT_GROUP_MEMBER,
+    USER_LOGGED_OUT,
 }
 
 private data class PendingSend(
@@ -214,10 +216,22 @@ class ChatEngine(
         }
         if (needsFetch) {
             val bundles = runCatching { auth.fetchPreKeyBundles(remoteUserId) }.getOrElse { err ->
+                val apiErr = err as? PiccioApiException
+                val errCode = apiErr?.code?.lowercase()
+                if (apiErr?.statusCode == 404 ||
+                    errCode == "user_logged_out" ||
+                    errCode == "no_active_device"
+                ) {
+                    setRestriction(ChatMessage.dmConversationId(remoteUserId), ChatRestriction.USER_LOGGED_OUT)
+                    throw IllegalStateException("This person is not on Piccio right now until they log back in")
+                }
                 if (deviceIds.isNotEmpty() && !forceFetch) return deviceIds
                 throw err
             }
-            check(bundles.isNotEmpty()) { "Recipient has no registered E2EE devices yet." }
+            if (bundles.isEmpty()) {
+                setRestriction(ChatMessage.dmConversationId(remoteUserId), ChatRestriction.USER_LOGGED_OUT)
+                throw IllegalStateException("This person is not on Piccio right now until they log back in")
+            }
             db.savePeerDevices(remoteUserId, bundles.map { it.deviceId to it.registrationId })
             for (b in bundles) {
                 if (!signal.hasSession(remoteUserId, b.deviceId) || forceFetch) {
@@ -319,6 +333,10 @@ class ChatEngine(
 
     suspend fun retryMessage(msg: ChatMessage) {
         if (!msg.isOutgoing) return
+        if (_chatRestrictions.value[msg.conversationId] == ChatRestriction.USER_LOGGED_OUT) {
+            _errors.tryEmit("This person is not on Piccio right now until they log back in")
+            return
+        }
         db.updateMessageStatus(msg.id, MessageStatus.PENDING)
         // Rule 3: NEVER re-encrypt or re-fetch /keys/bundle on retry — resend the exact stored ciphertext!
         val queuedFrames = db.getOutboundQueue(msg.clientMsgId)
@@ -362,6 +380,9 @@ class ChatEngine(
             ChatMessage.groupConversationId(groupId!!)
         } else {
             ChatMessage.dmConversationId(recipientUserId!!)
+        }
+        if (!isGroup && _chatRestrictions.value[convId] == ChatRestriction.USER_LOGGED_OUT) {
+            throw IllegalStateException("This person is not on Piccio right now until they log back in")
         }
         val clientMsgId = UUID.randomUUID().toString()
         val nowMs = monotonicTimestampMs(convId, System.currentTimeMillis())
@@ -705,7 +726,17 @@ class ChatEngine(
                 }
             }.onFailure { err ->
                 Log.e("PiccioChat", "stale_device recovery failed for $recipientUserId: ${err.message}", err)
-                _errors.tryEmit("Peer switched devices. Tap retry to resend.")
+                val dmConvId = ChatMessage.dmConversationId(recipientUserId)
+                if (_chatRestrictions.value[dmConvId] == ChatRestriction.USER_LOGGED_OUT) {
+                    val pendingMsgs = db.getPendingOutgoingMessagesForRecipient(recipientUserId)
+                    for (m in pendingMsgs) {
+                        pendingSends.remove(m.clientMsgId)?.watchdogJob?.cancel()
+                        db.removeOutboundQueue(m.clientMsgId)
+                        db.updateMessageStatus(m.id, MessageStatus.FAILED)
+                    }
+                } else {
+                    _errors.tryEmit("Peer switched devices. Tap retry to resend.")
+                }
             }
         }
     }
@@ -864,6 +895,12 @@ class ChatEngine(
                 val p = UserPresence(userId, isOnline, lastSeen)
                 _presenceMap.value = _presenceMap.value + (userId to p)
                 db.updatePresence(p)
+                if (isOnline) {
+                    val dmConv = ChatMessage.dmConversationId(userId)
+                    if (_chatRestrictions.value[dmConv] == ChatRestriction.USER_LOGGED_OUT) {
+                        clearRestriction(dmConv)
+                    }
+                }
             }
 
             "typing" -> handleIncomingTyping(frame)
@@ -889,6 +926,7 @@ class ChatEngine(
                     code == "not_group_member" || lower.contains("not a member") ||
                         ((code == "forbidden" || lower == "forbidden") && targetConv?.startsWith("group:") == true) ->
                         ChatRestriction.NOT_GROUP_MEMBER
+                    code == "user_logged_out" || code == "no_active_device" -> ChatRestriction.USER_LOGGED_OUT
                     code == "blocked_by_user" || lower.contains("blocked") -> ChatRestriction.BLOCKED_BY_PEER
                     code == "friends_only" || lower.contains("friend") -> ChatRestriction.FRIENDS_ONLY
                     code == "group_admins_only" || (lower.contains("admin") && lower.contains("group")) ->
@@ -908,12 +946,15 @@ class ChatEngine(
 
                 val friendly = when (restriction) {
                     ChatRestriction.NOT_GROUP_MEMBER -> "You are no longer a member of this group"
+                    ChatRestriction.USER_LOGGED_OUT -> "This person is not on Piccio right now until they log back in"
                     ChatRestriction.BLOCKED_BY_PEER -> "This user has blocked you. You can't send messages."
                     ChatRestriction.FRIENDS_ONLY -> "This user only accepts messages from friends. Add as friend first."
                     ChatRestriction.GROUP_ADMINS_ONLY -> "Only group admins can send messages in this group."
                     null -> rawMsg
                 }
-                if (restriction != ChatRestriction.NOT_GROUP_MEMBER) {
+                if (restriction != ChatRestriction.NOT_GROUP_MEMBER &&
+                    restriction != ChatRestriction.USER_LOGGED_OUT
+                ) {
                     _errors.tryEmit(friendly)
                 }
             }

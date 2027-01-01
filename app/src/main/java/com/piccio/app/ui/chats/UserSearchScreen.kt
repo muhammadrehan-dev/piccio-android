@@ -61,7 +61,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Minimal iOS Spotlight-style Search Screen with instant local & server user suggestions.
+ * Privacy-first exact-username Search Screen:
+ * - Never reveals or lists strangers on Piccio
+ * - Default view shows ONLY existing friends & active DMs
+ * - Server lookup strictly matches the complete exact username (case-insensitive)
  */
 @Composable
 fun UserSearchScreen(
@@ -71,11 +74,11 @@ fun UserSearchScreen(
 ) {
     var query by remember { mutableStateOf("") }
     var remoteResults by remember { mutableStateOf<List<PublicUser>>(emptyList()) }
-    var suggestedRemote by remember { mutableStateOf<List<PublicUser>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     val conversations by container.db.observeConversations().collectAsState(initial = emptyList())
+    val friendsList by container.socialRepo.friends.collectAsState()
     val friendIds by container.socialRepo.friendIds.collectAsState()
     val blockedIds by container.socialRepo.blockedIds.collectAsState()
     val incomingRequests by container.socialRepo.incomingRequests.collectAsState()
@@ -109,49 +112,43 @@ fun UserSearchScreen(
         }
     }
 
-    // Local contacts from existing DMs for instant 0ms suggestions
-    val localSuggestions = remember(conversations, myId) {
-        conversations
+    // Known local contacts ONLY (accepted friends + existing DM chats — zero stranger enumeration)
+    var knownContacts by remember { mutableStateOf<List<PublicUser>>(emptyList()) }
+    LaunchedEffect(friendsList, conversations, myId) {
+        val fromFriends = friendsList.map { it.toPublicUser() }
+        val fromDms = conversations
             .filter { !it.isGroup && !it.peerUserId.isNullOrBlank() && it.peerUserId != myId }
             .map { conv ->
-                PublicUser(
+                val stored = runCatching { container.db.getContact(conv.peerUserId!!) }.getOrNull()
+                stored ?: PublicUser(
                     id = conv.peerUserId!!,
                     username = conv.title.lowercase().replace(" ", ""),
                     displayName = conv.title,
                     avatarUrl = conv.avatarUrl,
                 )
             }
+        knownContacts = (fromFriends + fromDms)
+            .filter { it.id != myId }
+            .distinctBy { it.id }
     }
 
-    // Load initial server suggestions (excluding automated test accounts like alice_<hex> / bob_<hex>)
-    LaunchedEffect(Unit) {
-        val testUserRegex = Regex("^(alice|bob)_[0-9a-f]{6,}$", RegexOption.IGNORE_CASE)
-        val fetched = runCatching {
-            val first = container.authRepo.searchUsers("a")
-            val second = if (first.size < 8) container.authRepo.searchUsers("e") else emptyList()
-            (first + second)
-                .distinctBy { it.id }
-                .filter { it.id != myId && !testUserRegex.matches(it.username) }
-                .take(10)
-        }.getOrDefault(emptyList())
-        suggestedRemote = fetched
-    }
-
-    // Live debounced backend search
+    // Exact whole-username backend lookup (only returns a user if full username matches exactly)
     LaunchedEffect(query) {
-        val q = query.trim()
-        if (q.isEmpty()) {
+        val cleaned = query.trim().removePrefix("@").trim()
+        if (cleaned.isEmpty()) {
             remoteResults = emptyList()
             error = null
             loading = false
             return@LaunchedEffect
         }
-        delay(240L)
+        delay(280L)
         loading = true
         error = null
-        runCatching { container.authRepo.searchUsers(q) }
+        runCatching { container.authRepo.searchUsers(cleaned) }
             .onSuccess { list ->
-                remoteResults = list.filter { it.id != myId }
+                remoteResults = list.filter {
+                    it.id != myId && it.username.equals(cleaned, ignoreCase = true)
+                }
                 loading = false
             }
             .onFailure {
@@ -160,16 +157,12 @@ fun UserSearchScreen(
             }
     }
 
-    val combinedSuggestions = remember(localSuggestions, suggestedRemote) {
-        (localSuggestions + suggestedRemote).distinctBy { it.id }
-    }
-
-    val localFiltered = remember(query, localSuggestions) {
-        val q = query.trim()
-        if (q.isEmpty()) emptyList()
-        else localSuggestions.filter {
-            it.bestName.contains(q, ignoreCase = true) ||
-                it.username.contains(q, ignoreCase = true)
+    val localFiltered = remember(query, knownContacts) {
+        val cleaned = query.trim().removePrefix("@").trim()
+        if (cleaned.isEmpty()) emptyList()
+        else knownContacts.filter {
+            it.username.equals(cleaned, ignoreCase = true) ||
+                it.bestName.contains(cleaned, ignoreCase = true)
         }
     }
 
@@ -215,7 +208,7 @@ fun UserSearchScreen(
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
                             Text(
-                                text = "Search username",
+                                text = "Enter exact @username",
                                 color = PiccioColors.DarkTextSecondary,
                                 fontSize = 15.sp,
                                 maxLines = 1,
@@ -246,9 +239,9 @@ fun UserSearchScreen(
                 Spacer(Modifier.width(12.dp))
                 Text(
                     text = "Cancel",
-                    color = PiccioColors.IosBlue,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Normal,
+                    color = PiccioColors.SoftActionIcon,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Medium,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(onClick = onBack)
@@ -261,67 +254,9 @@ fun UserSearchScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
-                    if (combinedSuggestions.isNotEmpty()) {
-                        item(key = "quick_avatars_header") {
-                            SectionLabel("SUGGESTED")
-                        }
-                        item(key = "quick_avatars_row") {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            ) {
-                                items(combinedSuggestions.take(8), key = { "pill_${it.id}" }) { user ->
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier
-                                            .width(64.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable { onSelectUser(user) }
-                                            .padding(vertical = 4.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(52.dp)
-                                                .glassSurface(
-                                                    shape = CircleShape,
-                                                    fillColor = PiccioColors.GlassAvatarNeutral,
-                                                ),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (!user.avatarUrl.isNullOrBlank()) {
-                                                AsyncImage(
-                                                    model = user.avatarUrl,
-                                                    contentDescription = user.bestName,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .clip(CircleShape),
-                                                )
-                                            } else {
-                                                Text(
-                                                    text = user.bestName.firstOrNull()?.uppercase() ?: "?",
-                                                    color = Color.White,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 19.sp,
-                                                )
-                                            }
-                                        }
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            text = user.bestName.substringBefore(" "),
-                                            color = Color.White.copy(alpha = 0.88f),
-                                            fontSize = 11.5.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
+                    if (knownContacts.isNotEmpty()) {
                         item(key = "people_list_header") {
-                            Spacer(Modifier.height(10.dp))
-                            SectionLabel("PEOPLE ON PICCIO")
+                            SectionLabel("YOUR FRIENDS & CONTACTS")
                         }
 
                         item(key = "people_grouped_card") {
@@ -331,7 +266,7 @@ fun UserSearchScreen(
                                     .padding(horizontal = 16.dp)
                                     .glassSurface(shape = RoundedCornerShape(16.dp)),
                             ) {
-                                combinedSuggestions.forEachIndexed { idx, user ->
+                                knownContacts.forEachIndexed { idx, user ->
                                     MinimalUserRow(
                                         user = user,
                                         relation = relationFor(user.id),
@@ -339,7 +274,7 @@ fun UserSearchScreen(
                                         onFriendAction = { handleFriendAction(user) },
                                         onClick = { onSelectUser(user) },
                                     )
-                                    if (idx < combinedSuggestions.lastIndex) {
+                                    if (idx < knownContacts.lastIndex) {
                                         HorizontalDivider(
                                             modifier = Modifier.padding(start = 68.dp),
                                             thickness = 0.5.dp,
@@ -348,6 +283,15 @@ fun UserSearchScreen(
                                     }
                                 }
                             }
+                        }
+
+                        item(key = "exact_username_hint") {
+                            Text(
+                                text = "To find someone new, type their complete exact username.",
+                                color = PiccioColors.DarkTextSecondary,
+                                fontSize = 12.5.sp,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                            )
                         }
                     } else {
                         item(key = "empty_hint") {
@@ -358,7 +302,7 @@ fun UserSearchScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = "Type a username to find people and start an encrypted chat.",
+                                    text = "Type someone's exact @username to find them and start an encrypted chat.",
                                     color = PiccioColors.DarkTextSecondary,
                                     fontSize = 14.sp,
                                 )
@@ -367,10 +311,11 @@ fun UserSearchScreen(
                     }
                 }
             } else {
+                val cleanedQuery = query.trim().removePrefix("@").trim()
                 Box(modifier = Modifier.fillMaxSize()) {
                     when {
                         loading && searchMatches.isEmpty() -> CircularProgressIndicator(
-                            color = PiccioColors.IosBlue,
+                            color = PiccioColors.SoftActionIcon,
                             strokeWidth = 2.dp,
                             modifier = Modifier
                                 .size(26.dp)
@@ -388,12 +333,12 @@ fun UserSearchScreen(
                         )
 
                         searchMatches.isEmpty() -> Text(
-                            text = "No results for \"$query\"",
+                            text = "No user found for exact username \"@$cleanedQuery\"",
                             color = PiccioColors.DarkTextSecondary,
-                            fontSize = 14.sp,
+                            fontSize = 13.5.sp,
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
-                                .padding(top = 42.dp),
+                                .padding(top = 42.dp, start = 24.dp, end = 24.dp),
                         )
 
                         else -> LazyColumn(
@@ -551,13 +496,13 @@ private fun MinimalUserRow(
             SocialRelation.NONE -> Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
-                    .background(PiccioColors.IosBlue.copy(alpha = 0.16f))
+                    .background(Color.White.copy(alpha = 0.12f))
                     .clickable(enabled = !isBusy, onClick = onFriendAction)
                     .padding(horizontal = 10.dp, vertical = 5.dp),
             ) {
                 Text(
                     text = if (isBusy) "..." else "Add",
-                    color = PiccioColors.IosBlue,
+                    color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )

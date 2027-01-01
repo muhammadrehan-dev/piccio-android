@@ -38,6 +38,9 @@ object PiccioColors {
     // Secondary interactive accent (minimal iOS Blue)
     val IosBlue = Color(0xFF0A84FF)
     val IosBlueLight = Color(0xFF5AA9FA)
+    // Minimal iOS Chat-Header soft white for action icons (Audio, Video, Verify, Games, Add)
+    val SoftActionIcon = Color(0xFFEBEBF5)
+    val SubtleTileBg = Color(0xFF23262E)
 
     // Kept for legacy compatibility in secondary screens
     val Primary = IosBlue
@@ -101,12 +104,12 @@ fun GlassAmbientBackground(modifier: Modifier = Modifier) {
             .background(PiccioColors.DarkBg)
             .drawWithCache {
                 val topSubtleGlow = Brush.radialGradient(
-                    colors = listOf(Color(0x140A84FF), Color.Transparent),
+                    colors = listOf(Color(0x0BFFFFFF), Color.Transparent),
                     center = Offset(size.width * 0.85f, size.height * 0.04f),
                     radius = size.width * 0.80f,
                 )
                 val bottomSubtleGlow = Brush.radialGradient(
-                    colors = listOf(Color(0x10FFFFFF), Color.Transparent),
+                    colors = listOf(Color(0x09FFFFFF), Color.Transparent),
                     center = Offset(size.width * 0.50f, size.height * 0.96f),
                     radius = size.width * 0.85f,
                 )

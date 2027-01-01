@@ -43,6 +43,15 @@ class ApiClient(private val vault: KeystoreVault) {
 
     private val refreshLock = Any()
 
+    @Volatile
+    private var lastRefreshSuccessAtMs: Long = 0L
+
+    sealed interface TokenRefreshResult {
+        data class Success(val auth: AuthResponse) : TokenRefreshResult
+        data object Unauthorized : TokenRefreshResult
+        data object TransientError : TokenRefreshResult
+    }
+
     private val rawClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -78,15 +87,22 @@ class ApiClient(private val vault: KeystoreVault) {
         }
 
         val sentToken = response.request.header("Authorization")?.removePrefix("Bearer ")
-        val freshToken = refreshAccessTokenLocked(staleToken = sentToken)
-        if (freshToken == null) {
-            _sessionExpired.tryEmit(Unit)
-            return@Authenticator null
+        when (val res = refreshAccessTokenDetailed(staleToken = sentToken)) {
+            is TokenRefreshResult.Success -> {
+                response.request.newBuilder()
+                    .header("Authorization", "Bearer ${res.auth.accessToken}")
+                    .header(HEADER_RETRY_MARKER, "1")
+                    .build()
+            }
+            is TokenRefreshResult.Unauthorized -> {
+                _sessionExpired.tryEmit(Unit)
+                null
+            }
+            is TokenRefreshResult.TransientError -> {
+                // Never log the user out on network drop / 502 / timeout during refresh!
+                null
+            }
         }
-        response.request.newBuilder()
-            .header("Authorization", "Bearer $freshToken")
-            .header(HEADER_RETRY_MARKER, "1")
-            .build()
     }
 
     val httpClient: OkHttpClient = rawClient.newBuilder()
@@ -95,43 +111,60 @@ class ApiClient(private val vault: KeystoreVault) {
         .pingInterval(AppConfig.WS_PING_INTERVAL_MS, TimeUnit.MILLISECONDS)
         .build()
 
-    fun refreshAccessTokenSync(staleToken: String? = null): AuthResponse? {
+    fun refreshAccessTokenDetailed(staleToken: String? = null): TokenRefreshResult {
         synchronized(refreshLock) {
             val current = vault.accessToken
-            if (!staleToken.isNullOrBlank() && !current.isNullOrBlank() && current != staleToken) {
-                val user = vault.currentUser
-                val devId = vault.deviceId
-                val refresh = vault.refreshToken
-                if (user != null && devId != null && refresh != null) {
-                    return AuthResponse(user, devId, current, refresh)
+            val user = vault.currentUser
+            val devId = vault.deviceId
+            val refresh = vault.refreshToken
+
+            // Single-flight deduplication: if another thread already rotated the token while
+            // we waited for refreshLock, reuse the newly persisted token immediately!
+            if (!current.isNullOrBlank() && user != null && devId != null && refresh != null) {
+                val rotatedByOther = !staleToken.isNullOrBlank() && current != staleToken
+                val justRefreshed = staleToken.isNullOrBlank() &&
+                    (System.currentTimeMillis() - lastRefreshSuccessAtMs) < 5_000L
+                if (rotatedByOther || justRefreshed) {
+                    return TokenRefreshResult.Success(AuthResponse(user, devId, current, refresh))
                 }
             }
-            val refreshToken = vault.refreshToken ?: return null
+
+            val refreshToken = refresh ?: return TokenRefreshResult.Unauthorized
             val bodyJson = """{"refresh_token":${PiccioJson.encodeToString(refreshToken)}}"""
             val req = Request.Builder()
                 .url("${AppConfig.REST_BASE_URL}/auth/refresh")
                 .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
 
-            return runCatching {
+            return try {
                 rawClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        vault.clearAuthTokens()
-                        return@runCatching null
+                    when {
+                        resp.isSuccessful -> {
+                            val raw = resp.body.string()
+                            val auth = PiccioJson.decodeFromString(AuthResponse.serializer(), raw)
+                            // Persists synchronously via commit() before returning or releasing refreshLock
+                            vault.saveAuthSession(auth)
+                            lastRefreshSuccessAtMs = System.currentTimeMillis()
+                            TokenRefreshResult.Success(auth)
+                        }
+                        resp.code == 401 || resp.code == 403 -> {
+                            vault.clearAuthTokens()
+                            TokenRefreshResult.Unauthorized
+                        }
+                        else -> {
+                            // 429 / 500 / 502 / 503: keep tokens intact!
+                            TokenRefreshResult.TransientError
+                        }
                     }
-                    val raw = resp.body.string()
-                    val auth = PiccioJson.decodeFromString(AuthResponse.serializer(), raw)
-                    vault.saveAuthSession(auth)
-                    auth
                 }
-            }.getOrElse {
-                null
+            } catch (_: Exception) {
+                TokenRefreshResult.TransientError
             }
         }
     }
 
-    private fun refreshAccessTokenLocked(staleToken: String?): String? =
-        refreshAccessTokenSync(staleToken)?.accessToken
+    fun refreshAccessTokenSync(staleToken: String? = null): AuthResponse? =
+        (refreshAccessTokenDetailed(staleToken) as? TokenRefreshResult.Success)?.auth
 
     suspend fun getString(path: String, skipAuth: Boolean = false): String =
         executeString(

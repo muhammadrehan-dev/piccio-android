@@ -45,6 +45,12 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SportsEsports
+import com.piccio.app.ui.games.ChessGameDialog
+import com.piccio.app.ui.games.ChessPlayMode
+import com.piccio.app.ui.games.OfflineGamesHubSheet
+import com.piccio.app.ui.games.OfflineLudoDialog
+import com.piccio.app.ui.games.OfflinePokerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -100,6 +106,11 @@ fun ChatsListScreen(
     var filterIndex by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var showMoreMenu by remember { mutableStateOf(false) }
+    var showGamesHub by remember { mutableStateOf(false) }
+    var showOfflineChessBot by remember { mutableStateOf(false) }
+    var showLearnChess by remember { mutableStateOf(false) }
+    var showOfflinePoker by remember { mutableStateOf(false) }
+    var showOfflineLudo by remember { mutableStateOf(false) }
 
     val wsState by container.wsClient.connectionState.collectAsState()
     val presenceMap by container.chatEngine.presenceMap.collectAsState()
@@ -198,48 +209,34 @@ fun ChatsListScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (!groupsOnly) {
-                    Box {
-                        GlassCircleButton(onClick = onOpenFriends, size = 34.dp) {
-                            Icon(
-                                Icons.Rounded.PersonAdd,
-                                contentDescription = "Friends & Requests",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        if (incomingRequests.isNotEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .size(9.dp)
-                                    .align(Alignment.TopEnd)
-                                    .clip(CircleShape)
-                                    .background(PiccioColors.IosBlue),
-                            )
-                        }
+                    GlassCircleButton(onClick = { showGamesHub = true }, size = 34.dp) {
+                        Icon(
+                            Icons.Rounded.SportsEsports,
+                            contentDescription = "Games & Practice",
+                            tint = PiccioColors.SoftActionIcon,
+                            modifier = Modifier.size(19.dp),
+                        )
                     }
                     GlassCircleButton(onClick = onOpenCreateGroup, size = 34.dp) {
                         Icon(
                             Icons.Rounded.GroupAdd,
                             contentDescription = "New Group",
-                            tint = Color.White,
+                            tint = PiccioColors.SoftActionIcon,
                             modifier = Modifier.size(18.dp),
                         )
                     }
                 }
-                // Secondary iOS Blue '+' action button
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .bouncyClick(onClick = if (groupsOnly) onOpenCreateGroup else onOpenUserSearch)
-                        .clip(CircleShape)
-                        .background(PiccioColors.IosBlue),
-                    contentAlignment = Alignment.Center,
+                // Minimal iOS frosted '+' action button (matching sleek dark chat header theme)
+                GlassCircleButton(
+                    onClick = if (groupsOnly) onOpenCreateGroup else onOpenUserSearch,
+                    size = 34.dp,
+                    fillColor = Color(0x28FFFFFF),
                 ) {
                     Icon(
                         Icons.Rounded.Add,
                         contentDescription = if (groupsOnly) "New Group" else "New Chat",
                         tint = Color.White,
-                        modifier = Modifier.size(21.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -474,6 +471,46 @@ fun ChatsListScreen(
                 }
             }
         }
+    }
+
+    if (showGamesHub) {
+        OfflineGamesHubSheet(
+            onPlayChessBots = { showOfflineChessBot = true },
+            onLearnChess = { showLearnChess = true },
+            onPlayPokerBots = { showOfflinePoker = true },
+            onPlayLudoBots = { showOfflineLudo = true },
+            onDismiss = { showGamesHub = false },
+        )
+    }
+
+    if (showOfflineChessBot) {
+        ChessGameDialog(
+            container = container,
+            initialMode = ChessPlayMode.BOT,
+            onDismiss = { showOfflineChessBot = false },
+        )
+    }
+
+    if (showLearnChess) {
+        ChessGameDialog(
+            container = container,
+            initialMode = ChessPlayMode.TUTORIAL,
+            onDismiss = { showLearnChess = false },
+        )
+    }
+
+    if (showOfflinePoker) {
+        OfflinePokerDialog(
+            humanName = container.vault.currentUser?.bestName?.ifBlank { null } ?: "You",
+            onDismiss = { showOfflinePoker = false },
+        )
+    }
+
+    if (showOfflineLudo) {
+        OfflineLudoDialog(
+            humanName = container.vault.currentUser?.bestName?.ifBlank { null } ?: "You",
+            onDismiss = { showOfflineLudo = false },
+        )
     }
 }
 

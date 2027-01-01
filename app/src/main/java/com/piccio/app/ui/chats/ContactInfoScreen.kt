@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -128,7 +129,7 @@ fun ContactInfoScreen(
     var contact by remember(peerUserId) { mutableStateOf<PublicUser?>(null) }
 
     var showFullAvatar by remember { mutableStateOf(false) }
-    var showMediaSheet by remember { mutableStateOf(false) }
+    var mediaSheetInitialTab by remember { mutableStateOf<Int?>(null) }
     var previewFile by remember { mutableStateOf<File?>(null) }
     var showBlockConfirm by remember { mutableStateOf(false) }
     var showRemoveFriendConfirm by remember { mutableStateOf(false) }
@@ -183,7 +184,9 @@ fun ContactInfoScreen(
             LINK_FINDER.findAll(m.text).map { it.value to m.createdAtMs }.toList()
         }
     }
-    val totalMediaCount = photoMessages.size + docAndAudioMessages.size + sharedLinks.size
+    val starredMessages = remember(messages) {
+        messages.filter { it.isStarred && !it.isDeleted }.asReversed()
+    }
     val callCount = remember(messages) { messages.count { it.kind == MessageKind.CALL } }
 
     fun openAttachment(msg: ChatMessage) {
@@ -236,7 +239,7 @@ fun ContactInfoScreen(
                     Icon(
                         Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                         contentDescription = "Back",
-                        tint = PiccioColors.IosBlue,
+                        tint = PiccioColors.SoftActionIcon,
                         modifier = Modifier.size(30.dp),
                     )
                 }
@@ -254,23 +257,18 @@ fun ContactInfoScreen(
                     .weight(1f)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(Modifier.height(6.dp))
-
-                // Large tappable Profile Picture
+                // Sleek compact tappable Profile Picture
                 Box(
                     modifier = Modifier
-                        .size(112.dp)
+                        .size(84.dp)
                         .bouncyClick(pressedScale = 0.95f) {
                             if (avatarUrl != null) showFullAvatar = true
                         }
-                        .glassSurface(
-                            shape = CircleShape,
-                            fillColor = PiccioColors.GlassAvatarNeutral,
-                            borderWidth = 1.dp,
-                        ),
+                        .clip(CircleShape)
+                        .background(Color(0xFF22252C)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (avatarUrl != null) {
@@ -285,18 +283,18 @@ fun ContactInfoScreen(
                     } else {
                         Text(
                             text = displayName.firstOrNull()?.uppercase() ?: "?",
-                            fontSize = 42.sp,
+                            fontSize = 32.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
                         )
                     }
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
 
                 Text(
                     text = displayName,
-                    fontSize = 24.sp,
+                    fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                     maxLines = 1,
@@ -304,20 +302,44 @@ fun ContactInfoScreen(
                 )
 
                 if (username != null) {
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = "@$username",
-                        fontSize = 15.sp,
+                        fontSize = 13.5.sp,
                         color = PiccioColors.DarkTextSecondary,
                     )
                 }
 
-                Spacer(Modifier.height(20.dp))
+                // Inline minimal status line (replaces bulky Last Seen card)
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    if (presence?.isOnline == true) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(PiccioColors.OnlineDot),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                    }
+                    Text(
+                        text = "$statusText • ${messages.size} msgs • $callCount calls",
+                        fontSize = 12.sp,
+                        color = PiccioColors.DarkTextSecondary.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
 
-                // 3-column iOS Quick Action Glass Cards (Audio | Video | Verify)
+                Spacer(Modifier.height(16.dp))
+
+                // Slim 3-column iOS Quick Action Pills (Audio | Video | Verify)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ContactActionTile(
                         icon = Icons.Outlined.Call,
@@ -339,98 +361,33 @@ fun ContactInfoScreen(
                     )
                 }
 
-                Spacer(Modifier.height(16.dp))
-
-                // Status Card (matching screenshot's "Available / date" card)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .glassSurface(shape = RoundedCornerShape(16.dp))
-                        .padding(horizontal = 16.dp, vertical = 13.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (presence?.isOnline == true) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(PiccioColors.OnlineDot),
-                            )
-                            Spacer(Modifier.width(7.dp))
-                        }
-                        Text(
-                            text = statusText,
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White,
-                        )
-                    }
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = "${messages.size} messages • $callCount calls",
-                        fontSize = 12.5.sp,
-                        color = PiccioColors.DarkTextSecondary,
-                    )
-                }
-
                 Spacer(Modifier.height(14.dp))
 
-                // Media, links and docs card + inline photo thumbnails
+                // Minimal iOS Grouped Card: Shared Photos, Documents, Links & Starred
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .glassSurface(shape = RoundedCornerShape(16.dp)),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF14161B)),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showMediaSheet = true }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Outlined.Image,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(21.dp),
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = "Media, links and docs",
-                            fontSize = 15.5.sp,
-                            color = Color.White,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = if (totalMediaCount > 0) "$totalMediaCount" else "None",
-                            fontSize = 14.sp,
-                            color = PiccioColors.DarkTextSecondary,
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = PiccioColors.DarkTextSecondary.copy(alpha = 0.7f),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-
+                    ContactInfoRow(
+                        icon = Icons.Outlined.Image,
+                        label = "Photos & Media",
+                        trailingCount = photoMessages.size,
+                        onClick = { mediaSheetInitialTab = 0 },
+                    )
                     if (photoMessages.isNotEmpty()) {
-                        HorizontalDivider(
-                            thickness = 0.5.dp,
-                            color = Color.White.copy(alpha = 0.08f),
-                        )
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             items(photoMessages.take(10), key = { it.id }) { msg ->
                                 val localFile = msg.media?.localPath?.let { File(it) }?.takeIf { it.exists() }
                                 Box(
                                     modifier = Modifier
-                                        .size(68.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(PiccioColors.GlassAvatarNeutral)
+                                        .size(54.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF22252C))
                                         .clickable { openAttachment(msg) },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -445,64 +402,98 @@ fun ContactInfoScreen(
                                         Icon(
                                             Icons.Rounded.DownloadForOffline,
                                             contentDescription = "Decrypt photo",
-                                            tint = PiccioColors.IosBlue,
-                                            modifier = Modifier.size(24.dp),
+                                            tint = PiccioColors.SoftActionIcon,
+                                            modifier = Modifier.size(20.dp),
                                         )
                                     }
                                 }
                             }
                         }
                     }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                // Encryption verification card (accessible cleanly without hijacking Contact Info)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .glassSurface(shape = RoundedCornerShape(16.dp))
-                        .clickable(onClick = onOpenSafetyNumber)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Outlined.Lock,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(20.dp),
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 46.dp),
+                        thickness = 0.5.dp,
+                        color = Color.White.copy(alpha = 0.07f),
                     )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Encryption",
-                            fontSize = 15.5.sp,
-                            color = Color.White,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "Messages and calls are end-to-end encrypted. Tap to verify safety number.",
-                            fontSize = 12.5.sp,
-                            color = PiccioColors.DarkTextSecondary,
-                            lineHeight = 17.sp,
-                        )
-                    }
-                    Icon(
-                        Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = PiccioColors.DarkTextSecondary.copy(alpha = 0.7f),
-                        modifier = Modifier.size(18.dp),
+                    ContactInfoRow(
+                        icon = Icons.AutoMirrored.Rounded.InsertDriveFile,
+                        label = "Documents & Voice",
+                        trailingCount = docAndAudioMessages.size,
+                        onClick = { mediaSheetInitialTab = 1 },
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 46.dp),
+                        thickness = 0.5.dp,
+                        color = Color.White.copy(alpha = 0.07f),
+                    )
+                    ContactInfoRow(
+                        icon = Icons.Outlined.Link,
+                        label = "Links",
+                        trailingCount = sharedLinks.size,
+                        onClick = { mediaSheetInitialTab = 2 },
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 46.dp),
+                        thickness = 0.5.dp,
+                        color = Color.White.copy(alpha = 0.07f),
+                    )
+                    ContactInfoRow(
+                        icon = Icons.Rounded.StarOutline,
+                        label = "Starred Messages",
+                        trailingCount = starredMessages.size,
+                        onClick = { mediaSheetInitialTab = 3 },
                     )
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
 
-                // Friend Status & Block / Unblock Actions Card
+                // Minimal iOS Grouped Card: Encryption, Friend Status & Block
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .glassSurface(shape = RoundedCornerShape(16.dp)),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF14161B)),
                 ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenSafetyNumber)
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Lock,
+                            contentDescription = null,
+                            tint = PiccioColors.SoftActionIcon,
+                            modifier = Modifier.size(19.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Encryption",
+                                fontSize = 14.5.sp,
+                                color = Color.White,
+                            )
+                            Text(
+                                text = "Verify end-to-end safety number",
+                                fontSize = 11.5.sp,
+                                color = PiccioColors.DarkTextSecondary,
+                            )
+                        }
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = PiccioColors.DarkTextSecondary.copy(alpha = 0.6f),
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 46.dp),
+                        thickness = 0.5.dp,
+                        color = Color.White.copy(alpha = 0.07f),
+                    )
+
                     if (!isBlocked) {
                         when {
                             isFriend -> {
@@ -510,25 +501,25 @@ fun ContactInfoScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable(enabled = !socialBusy) { showRemoveFriendConfirm = true }
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        .padding(horizontal = 14.dp, vertical = 11.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
                                         Icons.Outlined.PersonRemove,
                                         contentDescription = null,
-                                        tint = PiccioColors.DarkTextSecondary,
-                                        modifier = Modifier.size(20.dp),
+                                        tint = PiccioColors.SoftActionIcon,
+                                        modifier = Modifier.size(19.dp),
                                     )
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = "Remove Friend",
-                                            fontSize = 15.5.sp,
+                                            fontSize = 14.5.sp,
                                             color = Color.White,
                                         )
                                         Text(
-                                            text = "You are friends on Piccio",
-                                            fontSize = 12.sp,
+                                            text = "Friends on Piccio",
+                                            fontSize = 11.5.sp,
                                             color = Color(0xFF30D158),
                                         )
                                     }
@@ -539,26 +530,26 @@ fun ContactInfoScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
                                         Icons.Outlined.PersonAdd,
                                         contentDescription = null,
-                                        tint = PiccioColors.IosBlue,
-                                        modifier = Modifier.size(20.dp),
+                                        tint = PiccioColors.SoftActionIcon,
+                                        modifier = Modifier.size(19.dp),
                                     )
                                     Spacer(Modifier.width(12.dp))
                                     Text(
                                         text = "Friend request received",
-                                        fontSize = 14.5.sp,
+                                        fontSize = 14.sp,
                                         color = Color.White,
                                         modifier = Modifier.weight(1f),
                                     )
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(Color.White.copy(alpha = 0.1f))
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color.White.copy(alpha = 0.09f))
                                             .clickable(enabled = !socialBusy) {
                                                 scope.launch {
                                                     socialBusy = true
@@ -568,15 +559,15 @@ fun ContactInfoScreen(
                                                     socialBusy = false
                                                 }
                                             }
-                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            .padding(horizontal = 9.dp, vertical = 5.dp),
                                     ) {
-                                        Text("Decline", color = Color.White, fontSize = 12.5.sp)
+                                        Text("Decline", color = Color.White, fontSize = 12.sp)
                                     }
                                     Spacer(Modifier.width(6.dp))
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(PiccioColors.IosBlue)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color.White.copy(alpha = 0.16f))
                                             .clickable(enabled = !socialBusy) {
                                                 scope.launch {
                                                     socialBusy = true
@@ -586,9 +577,9 @@ fun ContactInfoScreen(
                                                     socialBusy = false
                                                 }
                                             }
-                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                            .padding(horizontal = 10.dp, vertical = 5.dp),
                                     ) {
-                                        Text("Accept", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Accept", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -597,19 +588,19 @@ fun ContactInfoScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        .padding(horizontal = 14.dp, vertical = 11.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
                                         Icons.Rounded.Check,
                                         contentDescription = null,
                                         tint = PiccioColors.DarkTextSecondary,
-                                        modifier = Modifier.size(20.dp),
+                                        modifier = Modifier.size(19.dp),
                                     )
                                     Spacer(Modifier.width(12.dp))
                                     Text(
                                         text = "Friend Request Sent",
-                                        fontSize = 15.5.sp,
+                                        fontSize = 14.5.sp,
                                         color = PiccioColors.DarkTextSecondary,
                                     )
                                 }
@@ -628,29 +619,30 @@ fun ContactInfoScreen(
                                                 socialBusy = false
                                             }
                                         }
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        .padding(horizontal = 14.dp, vertical = 11.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
                                         Icons.Outlined.PersonAdd,
                                         contentDescription = null,
-                                        tint = PiccioColors.IosBlue,
-                                        modifier = Modifier.size(20.dp),
+                                        tint = PiccioColors.SoftActionIcon,
+                                        modifier = Modifier.size(19.dp),
                                     )
                                     Spacer(Modifier.width(12.dp))
                                     Text(
                                         text = "Add Friend",
-                                        fontSize = 15.5.sp,
+                                        fontSize = 14.5.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = PiccioColors.IosBlue,
+                                        color = Color.White,
                                     )
                                 }
                             }
                         }
 
                         HorizontalDivider(
+                            modifier = Modifier.padding(start = 46.dp),
                             thickness = 0.5.dp,
-                            color = Color.White.copy(alpha = 0.08f),
+                            color = Color.White.copy(alpha = 0.07f),
                         )
                     }
 
@@ -671,26 +663,26 @@ fun ContactInfoScreen(
                                     showBlockConfirm = true
                                 }
                             }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             Icons.Outlined.Block,
                             contentDescription = null,
-                            tint = if (isBlocked) PiccioColors.IosBlue else PiccioColors.Danger,
-                            modifier = Modifier.size(20.dp),
+                            tint = if (isBlocked) PiccioColors.SoftActionIcon else PiccioColors.Danger,
+                            modifier = Modifier.size(19.dp),
                         )
                         Spacer(Modifier.width(12.dp))
                         Text(
                             text = if (isBlocked) "Unblock $displayName" else "Block $displayName",
-                            fontSize = 15.5.sp,
+                            fontSize = 14.5.sp,
                             fontWeight = FontWeight.Medium,
-                            color = if (isBlocked) PiccioColors.IosBlue else PiccioColors.Danger,
+                            color = if (isBlocked) Color.White else PiccioColors.Danger,
                         )
                     }
                 }
 
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(20.dp))
             }
         }
     }
@@ -785,44 +777,44 @@ fun ContactInfoScreen(
         )
     }
 
-    // Media, Links & Docs Sheet
-    if (showMediaSheet) {
-        var mediaTab by remember { mutableIntStateOf(0) }
+    // Media, Docs, Links & Starred Sheet
+    mediaSheetInitialTab?.let { startTab ->
+        var mediaTab by remember(startTab) { mutableIntStateOf(startTab) }
         ModalBottomSheet(
-            onDismissRequest = { showMediaSheet = false },
-            containerColor = Color(0xF5121215),
+            onDismissRequest = { mediaSheetInitialTab = null },
+            containerColor = Color(0xFA14161B),
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            dragHandle = {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp, bottom = 8.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.22f)),
+                )
+            },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(440.dp)
+                    .height(420.dp)
                     .padding(horizontal = 16.dp),
             ) {
-                Text(
-                    text = "Media, links and docs",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    modifier = Modifier.padding(bottom = 12.dp),
-                )
-
-                // Segmented 3-tab glass bar (Media | Docs | Links)
+                // Minimal borderless iOS segmented bar (Media | Docs | Links | Starred)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .glassSurface(
-                            shape = RoundedCornerShape(12.dp),
-                            fillColor = PiccioColors.GlassFillLight,
-                            borderWidth = 0.7.dp,
-                        )
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White.copy(alpha = 0.06f))
                         .padding(3.dp),
                 ) {
-                    MediaTabChip("Media (${photoMessages.size})", mediaTab == 0, Modifier.weight(1f)) { mediaTab = 0 }
-                    MediaTabChip("Docs (${docAndAudioMessages.size})", mediaTab == 1, Modifier.weight(1f)) { mediaTab = 1 }
-                    MediaTabChip("Links (${sharedLinks.size})", mediaTab == 2, Modifier.weight(1f)) { mediaTab = 2 }
+                    MediaTabChip("Media", mediaTab == 0, Modifier.weight(1f)) { mediaTab = 0 }
+                    MediaTabChip("Docs", mediaTab == 1, Modifier.weight(1f)) { mediaTab = 1 }
+                    MediaTabChip("Links", mediaTab == 2, Modifier.weight(1f)) { mediaTab = 2 }
+                    MediaTabChip("Starred", mediaTab == 3, Modifier.weight(1f)) { mediaTab = 3 }
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
 
                 when (mediaTab) {
                     0 -> if (photoMessages.isEmpty()) {
@@ -830,8 +822,8 @@ fun ContactInfoScreen(
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(3),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(photoMessages, key = { it.id }) { msg ->
@@ -839,10 +831,10 @@ fun ContactInfoScreen(
                                 Box(
                                     modifier = Modifier
                                         .aspectRatio(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(PiccioColors.GlassAvatarNeutral)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF22252C))
                                         .clickable {
-                                            showMediaSheet = false
+                                            mediaSheetInitialTab = null
                                             openAttachment(msg)
                                         },
                                     contentAlignment = Alignment.Center,
@@ -858,8 +850,8 @@ fun ContactInfoScreen(
                                         Icon(
                                             Icons.Rounded.DownloadForOffline,
                                             contentDescription = "Download",
-                                            tint = PiccioColors.IosBlue,
-                                            modifier = Modifier.size(28.dp),
+                                            tint = PiccioColors.SoftActionIcon,
+                                            modifier = Modifier.size(24.dp),
                                         )
                                     }
                                 }
@@ -874,7 +866,7 @@ fun ContactInfoScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             docAndAudioMessages.forEach { msg ->
                                 val m = msg.media ?: return@forEach
@@ -883,24 +875,25 @@ fun ContactInfoScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .glassSurface(shape = RoundedCornerShape(14.dp))
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF1A1D24))
                                         .clickable { openAttachment(msg) }
-                                        .padding(12.dp),
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
                                         if (msg.kind == MessageKind.AUDIO) Icons.Outlined.Mic
                                         else Icons.AutoMirrored.Rounded.InsertDriveFile,
                                         contentDescription = null,
-                                        tint = PiccioColors.IosBlue,
-                                        modifier = Modifier.size(22.dp),
+                                        tint = PiccioColors.SoftActionIcon,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = if (msg.kind == MessageKind.AUDIO) "Voice message" else m.fileName,
                                             color = Color.White,
-                                            fontSize = 14.5.sp,
+                                            fontSize = 14.sp,
                                             fontWeight = FontWeight.Medium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -908,7 +901,7 @@ fun ContactInfoScreen(
                                         Text(
                                             text = dateStr,
                                             color = PiccioColors.DarkTextSecondary,
-                                            fontSize = 12.sp,
+                                            fontSize = 11.5.sp,
                                         )
                                     }
                                 }
@@ -916,14 +909,14 @@ fun ContactInfoScreen(
                         }
                     }
 
-                    else -> if (sharedLinks.isEmpty()) {
+                    2 -> if (sharedLinks.isEmpty()) {
                         EmptyMediaHint("No shared links yet")
                     } else {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             sharedLinks.forEach { (url, ts) ->
                                 val dateStr = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
@@ -931,27 +924,70 @@ fun ContactInfoScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .glassSurface(shape = RoundedCornerShape(14.dp))
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF1A1D24))
                                         .clickable {
                                             runCatching {
                                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                                             }
                                         }
-                                        .padding(12.dp),
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
                                         Icons.Outlined.Link,
                                         contentDescription = null,
-                                        tint = PiccioColors.IosBlue,
-                                        modifier = Modifier.size(20.dp),
+                                        tint = PiccioColors.SoftActionIcon,
+                                        modifier = Modifier.size(19.dp),
                                     )
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = url,
-                                            color = PiccioColors.IosBlueLight,
-                                            fontSize = 14.sp,
+                                            color = Color.White,
+                                            fontSize = 13.5.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(dateStr, color = PiccioColors.DarkTextSecondary, fontSize = 11.5.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    else -> if (starredMessages.isEmpty()) {
+                        EmptyMediaHint("No starred messages in this chat")
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            starredMessages.forEach { msg ->
+                                val dateStr = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
+                                    .format(Date(msg.createdAtMs))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF1A1D24))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.StarOutline,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFFD60A),
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = msg.previewText.ifBlank { "Message" },
+                                            color = Color.White,
+                                            fontSize = 13.5.sp,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -968,6 +1004,48 @@ fun ContactInfoScreen(
 }
 
 @Composable
+private fun ContactInfoRow(
+    icon: ImageVector,
+    label: String,
+    trailingCount: Int,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = PiccioColors.SoftActionIcon,
+            modifier = Modifier.size(19.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = label,
+            fontSize = 14.5.sp,
+            color = Color.White,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = if (trailingCount > 0) "$trailingCount" else "None",
+            fontSize = 13.sp,
+            color = PiccioColors.DarkTextSecondary,
+        )
+        Spacer(Modifier.width(4.dp))
+        Icon(
+            Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = PiccioColors.DarkTextSecondary.copy(alpha = 0.6f),
+            modifier = Modifier.size(17.dp),
+        )
+    }
+}
+
+@Composable
 private fun ContactActionTile(
     icon: ImageVector,
     label: String,
@@ -977,22 +1055,23 @@ private fun ContactActionTile(
     Column(
         modifier = modifier
             .bouncyClick(pressedScale = 0.94f, onClick = onClick)
-            .glassSurface(shape = RoundedCornerShape(16.dp))
-            .padding(vertical = 13.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF14161B))
+            .padding(vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = PiccioColors.IosBlue,
-            modifier = Modifier.size(23.dp),
+            tint = PiccioColors.SoftActionIcon,
+            modifier = Modifier.size(20.dp),
         )
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             text = label,
             color = Color.White,
-            fontSize = 12.5.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
         )
     }

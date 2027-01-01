@@ -61,6 +61,9 @@ class WebSocketClient(
     @Volatile
     private var reconnectAttempt = 0
 
+    @Volatile
+    private var lastOpenedToken: String? = null
+
     private var pingJob: Job? = null
     private var pongWatchdogJob: Job? = null
     private var reconnectJob: Job? = null
@@ -128,6 +131,7 @@ class WebSocketClient(
     }
 
     private fun openSocket(token: String) {
+        lastOpenedToken = token
         val request = Request.Builder()
             .url(AppConfig.WS_BASE_URL)
             .header("Authorization", "Bearer $token")
@@ -172,12 +176,12 @@ class WebSocketClient(
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    handleDisconnect(tryRefresh = true)
+                    handleDisconnect(tryRefresh = false)
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     Log.w(TAG, "WS failure (${response?.code}): ${t.message}")
-                    handleDisconnect(tryRefresh = true, httpStatus = response?.code)
+                    handleDisconnect(tryRefresh = response?.code == 401, httpStatus = response?.code)
                 }
             },
         )
@@ -205,7 +209,7 @@ class WebSocketClient(
                 pongWatchdogJob?.cancel()
                 pongWatchdogJob = scope.launch {
                     delay(AppConfig.WS_PONG_TIMEOUT_MS)
-                    handleDisconnect(tryRefresh = true)
+                    handleDisconnect(tryRefresh = false)
                 }
             }
         }
@@ -228,8 +232,8 @@ class WebSocketClient(
             delay(delayMs)
             if (!shouldStayConnected) return@launch
             if (tryRefresh) {
-                val refreshed = apiClient.refreshAccessTokenSync()
-                if (refreshed == null && httpStatus == 401 && vault.refreshToken == null) {
+                val res = apiClient.refreshAccessTokenDetailed(staleToken = lastOpenedToken)
+                if (res is ApiClient.TokenRefreshResult.Unauthorized) {
                     shouldStayConnected = false
                     pendingOutbound.clear()
                     _sessionRevoked.tryEmit("logged_in_on_new_device")

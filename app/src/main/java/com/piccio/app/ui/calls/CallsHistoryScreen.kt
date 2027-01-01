@@ -89,13 +89,14 @@ fun CallsHistoryScreen(
     var remoteUsers by remember { mutableStateOf<List<PublicUser>>(emptyList()) }
     val myId = container.vault.currentUser?.id
 
-    // Only query remote server when the user types a search query (keep default SUGGESTED focused on real contacts)
+    // Privacy: only exact whole-username remote lookup when user types a username
     LaunchedEffect(searchQuery) {
-        val q = searchQuery.trim()
-        if (q.isNotEmpty()) {
-            delay(260L)
+        val cleaned = searchQuery.trim().removePrefix("@").trim()
+        if (cleaned.isNotEmpty()) {
+            delay(280L)
             remoteUsers = runCatching {
-                container.authRepo.searchUsers(q).filter { it.id != myId }
+                container.authRepo.searchUsers(cleaned)
+                    .filter { it.id != myId && it.username.equals(cleaned, ignoreCase = true) }
             }.getOrDefault(emptyList())
         } else {
             remoteUsers = emptyList()

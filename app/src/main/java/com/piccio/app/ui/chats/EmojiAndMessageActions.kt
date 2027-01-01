@@ -22,7 +22,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -90,59 +95,188 @@ private val ActionSheetBg = Color(0xF514171D)
 private val ActionCardBg = Color(0xFF1C2028)
 private val ActionMuted = Color(0xFF8E95A3)
 
+private data class EmojiCategory(
+    val icon: String,
+    val label: String,
+    val emojis: List<String>,
+)
+
+private val EMOJI_CATEGORIES = listOf(
+    EmojiCategory(
+        icon = "😀",
+        label = "Smileys",
+        emojis = listOf(
+            "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂",
+            "🙂", "🙃", "🫠", "😉", "😊", "😇", "🥰", "😍",
+            "🤩", "😘", "😗", "☺️", "😚", "😙", "🥲", "😋",
+            "😛", "😜", "🤪", "😝", "🤑", "🤗", "🤭", "🫢",
+            "🫣", "🤫", "🤔", "🫡", "🤐", "🤨", "😐", "😑",
+            "😶", "🫥", "😏", "😒", "🙄", "😬", "🤥", "😌",
+            "😔", "😪", "🤤", "😴", "😷", "🤒", "🤕", "🤢",
+            "🤮", "🤧", "🥵", "🥶", "🥴", "😵", "😵‍💫", "🤯",
+            "🤠", "🥳", "🥸", "😎", "🤓", "🧐", "😕", "🫤",
+            "😟", "🙁", "☹️", "😮", "😯", "😲", "😳", "🥺",
+            "🥹", "😦", "😧", "😨", "😰", "😥", "😢", "😭",
+            "😱", "😖", "😣", "😞", "😓", "😩", "😫", "🥱",
+            "😤", "😡", "😠", "🤬", "😈", "👿", "💀", "☠️",
+            "💩", "🤡", "👹", "👺", "👻", "👽", "👾", "🤖",
+        ),
+    ),
+    EmojiCategory(
+        icon = "👍",
+        label = "Hands",
+        emojis = listOf(
+            "👍", "👎", "👏", "🙌", "🫶", "👐", "🤲", "🤝",
+            "🙏", "✍️", "💅", "🤳", "💪", "🦾", "🦵", "🦶",
+            "👋", "🤚", "🖐️", "✋", "🖖", "🫱", "🫲", "🫳",
+            "🫴", "👌", "🤌", "🤏", "✌️", "🤞", "🫰", "🤟",
+            "🤘", "🤙", "👈", "👉", "👆", "🖕", "👇", "☝️",
+            "🫵", "✊", "👊", "🤛", "🤜", "👀", "👁️", "👅",
+            "👄", "💋", "🧠", "🫀", "🫁", "🫂", "👤", "👥",
+        ),
+    ),
+    EmojiCategory(
+        icon = "❤️",
+        label = "Hearts",
+        emojis = listOf(
+            "❤️", "🩷", "🧡", "💛", "💚", "💙", "🩵", "💜",
+            "🤎", "🖤", "🩶", "🤍", "💔", "❤️‍🔥", "❤️‍🩹", "❣️",
+            "💕", "💞", "💓", "💗", "💖", "💘", "💝", "💟",
+            "💯", "💢", "💥", "💫", "💦", "💨", "🕳️", "💬",
+            "💭", "💤", "✨", "⭐", "🌟", "🔥", "⚡", "🎉",
+            "🎊", "🎈", "🎁", "🏆", "🥇", "🥈", "🥉", "👑",
+            "💎", "🌹", "🥀", "🌺", "🌸", "🌼", "🌻", "🍀",
+        ),
+    ),
+    EmojiCategory(
+        icon = "🐶",
+        label = "Animals",
+        emojis = listOf(
+            "🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼",
+            "🐻‍❄️", "🐨", "🐯", "🦁", "🐮", "🐷", "🐸", "🐵",
+            "🙈", "🙉", "🙊", "🐒", "🐔", "🐧", "🐦", "🐤",
+            "🦆", "🦅", "🦉", "🦇", "🐺", "🐗", "🐴", "🦄",
+            "🐝", "🐛", "🦋", "🐌", "🐞", "🐜", "🐢", "🐍",
+            "🦎", "🦖", "🐙", "🦑", "🦐", "🦀", "🐡", "🐠",
+            "🐟", "🐬", "🐳", "🦈", "🐊", "🐆", "🦓", "🦍",
+        ),
+    ),
+    EmojiCategory(
+        icon = "🍔",
+        label = "Food",
+        emojis = listOf(
+            "🍏", "🍎", "🍐", "🍊", "🍋", "🍌", "🍉", "🍇",
+            "🍓", "🫐", "🍈", "🍒", "🍑", "🥭", "🍍", "🥥",
+            "🥝", "🍅", "🥑", "🥦", "🌽", "🌶️", "🥔", "🍞",
+            "🥐", "🥖", "🧀", "🥚", "🍳", "🥞", "🥓", "🥩",
+            "🍗", "🍖", "🌭", "🍔", "🍟", "🍕", "🌮", "🌯",
+            "🥪", "🍜", "🍝", "🍣", "🍤", "🍦", "🍩", "🍪",
+            "🎂", "🍰", "🧁", "🍫", "🍬", "🍭", "☕", "🍵",
+            "🧋", "🥤", "🧃", "🍺", "🥂", "🍷", "🍹", "🍾",
+        ),
+    ),
+    EmojiCategory(
+        icon = "⚽",
+        label = "Activity",
+        emojis = listOf(
+            "⚽", "🏀", "🏈", "⚾", "🎾", "🏐", "🏉", "🎱",
+            "🏓", "🏸", "🏒", "🏏", "⛳", "🏹", "🥊", "🥋",
+            "🛹", "🛼", "🚴", "🏊", "🎮", "🕹️", "🎲", "♟️",
+            "♠️", "♥️", "♦️", "♣️", "🃏", "🎯", "🎳", "🎧",
+            "🎤", "🎸", "🎹", "🥁", "🎺", "🎻", "🎬", "🎨",
+            "🚗", "🚕", "🏎️", "🚓", "🚑", "🚒", "✈️", "🚀",
+            "🛸", "🚁", "⛵", "🚢", "🏠", "🏖️", "🏔️", "🌙",
+        ),
+    ),
+    EmojiCategory(
+        icon = "💡",
+        label = "Symbols",
+        emojis = listOf(
+            "💡", "🔦", "📱", "💻", "⌨️", "🖥️", "📷", "🎥",
+            "📞", "☎️", "📺", "⏰", "⏳", "💰", "💵", "💳",
+            "📈", "📉", "📌", "📎", "🔒", "🔓", "🔑", "🛡️",
+            "✅", "❌", "⭕", "❗", "❓", "⚠️", "🚫", "♻️",
+            "➕", "➖", "✖️", "➗", "➡️", "⬅️", "⬆️", "⬇️",
+            "🔄", "🎵", "🎶", "🔔", "🔕", "📣", "📍", "🏁",
+            "🚩", "🏳️", "🏴", "☀️", "⛅", "🌧️", "❄️", "🌈",
+        ),
+    ),
+)
+
 /**
- * Native AndroidX Emoji2 picker styled to blend with Piccio's dark OLED chat composer.
+ * Smooth, 60 FPS native Jetpack Compose Emoji Picker.
+ * Replaces AndroidView EmojiPickerView so vertical scrolling NEVER locks inside
+ * ModalBottomSheet, Dialog, or the chat composer on Android 9 through 16.
  */
 @Composable
 fun PiccioEmojiPickerView(
     onEmojiSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    AndroidView(
-        modifier = modifier.background(Color(0xFF0E1014)),
-        factory = { ctx ->
-            EmojiPickerView(ctx).apply {
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                )
-                emojiGridColumns = 8
-                isNestedScrollingEnabled = true
-                setBackgroundColor(AndroidColor.parseColor("#0E1014"))
-                setOnEmojiPickedListener { item ->
-                    onEmojiSelected(item.emoji)
-                }
-                // Prevent parent ModalBottomSheet / Compose scrollable containers from stealing vertical scroll
-                post {
-                    fun enableScrollDeep(v: android.view.View) {
-                        if (v is android.view.ViewGroup) {
-                            v.isNestedScrollingEnabled = true
-                            v.setOnTouchListener { view, event ->
-                                when (event.actionMasked) {
-                                    android.view.MotionEvent.ACTION_DOWN,
-                                    android.view.MotionEvent.ACTION_MOVE,
-                                    -> view.parent?.requestDisallowInterceptTouchEvent(true)
-                                    android.view.MotionEvent.ACTION_UP,
-                                    android.view.MotionEvent.ACTION_CANCEL,
-                                    -> view.parent?.requestDisallowInterceptTouchEvent(false)
-                                }
-                                false
-                            }
-                            for (i in 0 until v.childCount) {
-                                enableScrollDeep(v.getChildAt(i))
-                            }
-                        }
-                    }
-                    enableScrollDeep(this)
+    var selectedCategoryIdx by remember { mutableStateOf(0) }
+    val gridState = rememberLazyGridState()
+    val currentCategory = EMOJI_CATEGORIES[selectedCategoryIdx]
+
+    LaunchedEffect(selectedCategoryIdx) {
+        gridState.scrollToItem(0)
+    }
+
+    Column(
+        modifier = modifier
+            .background(Color(0xFF0E1014))
+            .padding(top = 4.dp),
+    ) {
+        // Horizontal Category Tabs
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            EMOJI_CATEGORIES.forEachIndexed { idx, cat ->
+                val active = idx == selectedCategoryIdx
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+                        .clickable { selectedCategoryIdx = idx }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(text = cat.icon, fontSize = 18.sp)
                 }
             }
-        },
-        update = { view ->
-            view.setOnEmojiPickedListener { item ->
-                onEmojiSelected(item.emoji)
+        }
+
+        HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.08f))
+
+        // Scrollable 8-column Emoji Grid (pure Compose LazyVerticalGrid)
+        LazyVerticalGrid(
+            state = gridState,
+            columns = GridCells.Fixed(8),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp),
+        ) {
+            items(currentCategory.emojis) { emoji ->
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onEmojiSelected(emoji) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(text = emoji, fontSize = 24.sp)
+                }
             }
-        },
-    )
+        }
+    }
 }
 
 /**
@@ -252,45 +386,32 @@ fun MessageReactionsDetailSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = ActionSheetBg,
+        containerColor = Color(0xFA14161B),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 8.dp)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.22f)),
+            )
+        },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
+                .padding(bottom = 16.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = if (totalCount == 1) "1 reaction" else "$totalCount reactions",
-                    color = Color.White,
-                    fontSize = 17.5.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close",
-                        tint = ActionMuted,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-
-            // Emoji filter tabs ("All <n>", "❤️ <n>", ...)
+            // Minimal single-row filter strip (replaces bulky header + big bordered pills)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 12.dp)
+                    .padding(bottom = 8.dp)
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 ReactionFilterTab(
                     label = "All $totalCount",
@@ -306,14 +427,13 @@ fun MessageReactionsDetailSheet(
                 }
             }
 
-            // Reactors list card
+            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.07f))
+
+            // Frameless compact iOS reactors list
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 360.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(ActionCardBg)
-                    .border(0.7.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp)),
+                    .heightIn(max = 260.dp),
             ) {
                 items(
                     items = flatItems,
@@ -327,14 +447,14 @@ fun MessageReactionsDetailSheet(
                             .clickable(enabled = isMe) {
                                 onRemoveOwnReaction(emoji)
                             }
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                            .padding(horizontal = 4.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(32.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF282E3A)),
+                                .background(Color(0xFF262A33)),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (!profile.avatarUrl.isNullOrBlank()) {
@@ -348,43 +468,46 @@ fun MessageReactionsDetailSheet(
                                 Text(
                                     text = profile.displayName.firstOrNull()?.uppercase() ?: "?",
                                     color = Color.White,
-                                    fontSize = 15.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
                         }
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (isMe) "You" else profile.displayName,
                                 color = Color.White,
-                                fontSize = 15.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                text = if (isMe) {
-                                    "Tap to remove"
-                                } else {
-                                    profile.username?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: ""
-                                },
-                                color = if (isMe) ActionIosBlue else ActionMuted,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            val sub = if (isMe) {
+                                "Tap to remove"
+                            } else {
+                                profile.username?.takeIf { it.isNotBlank() }?.let { "@$it" }.orEmpty()
+                            }
+                            if (sub.isNotEmpty()) {
+                                Text(
+                                    text = sub,
+                                    color = ActionMuted,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             text = emoji,
-                            fontSize = 22.sp,
+                            fontSize = 18.sp,
                         )
                     }
                     HorizontalDivider(
                         thickness = 0.5.dp,
-                        color = Color.White.copy(alpha = 0.06f),
-                        modifier = Modifier.padding(start = 66.dp),
+                        color = Color.White.copy(alpha = 0.05f),
+                        modifier = Modifier.padding(start = 46.dp),
                     )
                 }
             }
@@ -400,21 +523,16 @@ private fun ReactionFilterTab(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) ActionIosBlue.copy(alpha = 0.24f) else ActionCardBg)
-            .border(
-                width = 0.9.dp,
-                color = if (selected) ActionIosBlue else Color.White.copy(alpha = 0.10f),
-                shape = RoundedCornerShape(16.dp),
-            )
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 6.dp),
+            .padding(horizontal = 11.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             color = if (selected) Color.White else ActionMuted,
-            fontSize = 13.5.sp,
+            fontSize = 12.5.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         )
     }
@@ -448,6 +566,7 @@ fun MessageActionsSheet(
     onOpenMessageInfo: (() -> Unit)? = null,
 ) {
     var showFullEmojiPicker by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val canEdit = message.isOutgoing && !message.isDeleted && message.kind == MessageKind.TEXT
     val canDelete = message.isOutgoing && !message.isDeleted
     val canCopy = !message.isDeleted && message.text.isNotBlank()
@@ -455,7 +574,18 @@ fun MessageActionsSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = ActionSheetBg,
+        sheetState = sheetState,
+        containerColor = Color(0xFA14161B),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 8.dp)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.22f)),
+            )
+        },
     ) {
         Column(
             modifier = Modifier
@@ -601,7 +731,7 @@ fun MessageActionsSheet(
                             MessageActionRow(
                                 icon = Icons.Rounded.PushPin,
                                 label = if (isPinned) "Unpin Message" else "Pin Message",
-                                tint = ActionIosBlue,
+                                tint = Color(0xFFEBEBF5),
                                 onClick = {
                                     onDismiss()
                                     onTogglePin()
@@ -625,7 +755,7 @@ fun MessageActionsSheet(
                             MessageActionRow(
                                 icon = Icons.Outlined.Info,
                                 label = "Message Info",
-                                tint = ActionIosBlue,
+                                tint = Color(0xFFEBEBF5),
                                 onClick = {
                                     onDismiss()
                                     onOpenMessageInfo?.invoke()
@@ -649,7 +779,7 @@ fun MessageActionsSheet(
                             MessageActionRow(
                                 icon = Icons.Rounded.Edit,
                                 label = "Edit Message",
-                                tint = ActionIosBlue,
+                                tint = Color(0xFFEBEBF5),
                                 onClick = {
                                     onEdit()
                                     onDismiss()
@@ -814,7 +944,17 @@ fun GroupMessageInfoSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = ActionSheetBg,
+        containerColor = Color(0xFA14161B),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 8.dp)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.22f)),
+            )
+        },
     ) {
         Column(
             modifier = Modifier
@@ -1121,7 +1261,17 @@ fun ForwardMessageSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = ActionSheetBg,
+        containerColor = Color(0xFA14161B),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 8.dp)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.22f)),
+            )
+        },
     ) {
         Column(
             modifier = Modifier

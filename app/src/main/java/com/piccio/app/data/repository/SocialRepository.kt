@@ -85,11 +85,12 @@ enum class SocialRelation {
 data class UserRelationship(
     val userId: String,
     val canMessage: Boolean = true,
-    val reason: String? = null, // blocked_by_user | blocked_user | friends_only | null
+    val reason: String? = null, // blocked_by_user | blocked_user | friends_only | user_logged_out | null
     val friendshipStatus: String = "none", // none | pending_incoming | pending_outgoing | accepted
     val isBlockedByMe: Boolean = false,
     val isBlockedByThem: Boolean = false,
     val peerMessagePolicy: String = "everyone",
+    val peerHasActiveDevice: Boolean = true,
 )
 
 /**
@@ -300,6 +301,7 @@ class SocialRepository(
             isBlockedByMe = obj.bool("is_blocked_by_me") ?: false,
             isBlockedByThem = obj.bool("is_blocked_by_them") ?: false,
             peerMessagePolicy = obj.str("peer_message_policy") ?: "everyone",
+            peerHasActiveDevice = obj.bool("peer_has_active_device") ?: true,
         )
         // Keep local reactive sets synchronized with authoritative server relationship
         if (rel.isBlockedByMe) {

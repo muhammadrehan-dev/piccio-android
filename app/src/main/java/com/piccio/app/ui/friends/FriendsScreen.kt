@@ -131,15 +131,16 @@ fun FriendsScreen(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(PiccioColors.IosBlue)
+                            .background(Color(0x24FFFFFF))
+                            .border(0.7.dp, Color.White.copy(alpha = 0.14f), CircleShape)
                             .clickable(onClick = onOpenUserSearch),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PersonAdd,
                             contentDescription = "Add Friend",
-                            tint = Color.White,
-                            modifier = Modifier.size(19.dp),
+                            tint = PiccioColors.SoftActionIcon,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
@@ -178,8 +179,8 @@ fun FriendsScreen(
                         Icon(
                             imageVector = Icons.Rounded.PersonAdd,
                             contentDescription = "Add Friend",
-                            tint = PiccioColors.IosBlue,
-                            modifier = Modifier.size(22.dp),
+                            tint = PiccioColors.SoftActionIcon,
+                            modifier = Modifier.size(21.dp),
                         )
                     }
                 }
@@ -301,14 +302,14 @@ fun FriendsScreen(
                                         modifier = Modifier
                                             .size(52.dp)
                                             .clip(CircleShape)
-                                            .background(PiccioColors.IosBlue.copy(alpha = 0.16f)),
+                                            .background(Color.White.copy(alpha = 0.08f)),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.PersonAdd,
                                             contentDescription = null,
-                                            tint = PiccioColors.IosBlue,
-                                            modifier = Modifier.size(26.dp),
+                                            tint = PiccioColors.SoftActionIcon,
+                                            modifier = Modifier.size(25.dp),
                                         )
                                     }
                                     Spacer(Modifier.height(12.dp))

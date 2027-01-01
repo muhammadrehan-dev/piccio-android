@@ -298,9 +298,9 @@ class PiccioMessagingService : FirebaseMessagingService() {
         if (!currentToken.isNullOrBlank() && attemptWithToken(currentToken)) {
             return shown.get()
         }
-        // Retry once after refreshing expired 900s access JWT
-        val refreshed = container.apiClient.refreshAccessTokenSync()?.accessToken
-        if (!refreshed.isNullOrBlank()) {
+        // Retry once after single-flight refresh (passing currentToken so concurrent refreshes never collide)
+        val refreshed = container.apiClient.refreshAccessTokenSync(staleToken = currentToken)?.accessToken
+        if (!refreshed.isNullOrBlank() && refreshed != currentToken) {
             attemptWithToken(refreshed)
         }
         return shown.get()

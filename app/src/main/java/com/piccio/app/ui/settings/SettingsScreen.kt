@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.res.painterResource
 import com.piccio.app.R
@@ -275,14 +276,15 @@ fun SettingsScreen(
                             .size(22.dp)
                             .align(Alignment.BottomEnd)
                             .clip(CircleShape)
-                            .background(PiccioColors.IosBlue),
+                            .background(Color(0xFF262930))
+                            .border(1.5.dp, Color(0xFF14171D), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             Icons.Outlined.PhotoCamera,
                             contentDescription = "Change Photo",
-                            tint = Color.White,
-                            modifier = Modifier.size(13.dp),
+                            tint = PiccioColors.SoftActionIcon,
+                            modifier = Modifier.size(12.dp),
                         )
                     }
                 }
@@ -308,7 +310,7 @@ fun SettingsScreen(
                     Icon(
                         Icons.Rounded.Edit,
                         "Edit Name",
-                        tint = PiccioColors.IosBlue,
+                        tint = PiccioColors.SoftActionIcon,
                         modifier = Modifier.size(17.dp),
                     )
                 }
@@ -333,7 +335,7 @@ fun SettingsScreen(
         ) {
             SettingsRowItem(
                 icon = Icons.Rounded.Lock,
-                iconBg = Color(0xFF0A84FF),
+                iconBg = PiccioColors.SubtleTileBg,
                 title = "Privacy & Blocked",
                 subtitle = if (blockedUsers.isNotEmpty()) "${blockedUsers.size} blocked • Groups & calls" else "Groups, messages & blocked",
                 onClick = onOpenPrivacySettings,
@@ -345,10 +347,10 @@ fun SettingsScreen(
             )
             SettingsRowItem(
                 icon = Icons.Rounded.Group,
-                iconBg = Color(0xFF0A7D8F),
+                iconBg = PiccioColors.SubtleTileBg,
                 title = "Friends & Requests",
                 subtitle = if (incomingRequests.isNotEmpty()) "${incomingRequests.size} pending request(s)" else "Friends list & requests",
-                subtitleColor = if (incomingRequests.isNotEmpty()) PiccioColors.IosBlue else PiccioColors.DarkTextSecondary,
+                subtitleColor = if (incomingRequests.isNotEmpty()) PiccioColors.SoftActionIcon else PiccioColors.DarkTextSecondary,
                 badgeCount = incomingRequests.size,
                 onClick = onOpenFriends,
             )
@@ -359,7 +361,7 @@ fun SettingsScreen(
             )
             SettingsRowItem(
                 icon = Icons.Rounded.Devices,
-                iconBg = Color(0xFF3A3F4B),
+                iconBg = PiccioColors.SubtleTileBg,
                 title = "Linked Devices & Piccio Web",
                 subtitle = "Scan QR to link web companion",
                 onClick = onOpenLinkedDevices,
@@ -371,7 +373,7 @@ fun SettingsScreen(
             )
             SettingsRowItem(
                 icon = Icons.Rounded.Star,
-                iconBg = Color(0xFFD99B00),
+                iconBg = PiccioColors.SubtleTileBg,
                 title = "Starred Messages",
                 subtitle = "Bookmarked messages on this device",
                 onClick = onOpenStarredMessages,
@@ -393,7 +395,7 @@ fun SettingsScreen(
             }
             SettingsRowItem(
                 icon = Icons.Rounded.LibraryMusic,
-                iconBg = Color(0xFF0A84FF),
+                iconBg = PiccioColors.SubtleTileBg,
                 title = "Music Library & Taste",
                 subtitle = musicSub,
                 onClick = onOpenMusicLibrary,
@@ -417,7 +419,7 @@ fun SettingsScreen(
         ) {
             SettingsRowItem(
                 icon = Icons.Rounded.SmartToy,
-                iconBg = Color(0xFF81B64C),
+                iconBg = PiccioColors.SubtleTileBg,
                 title = "Chess vs Bots",
                 subtitle = "Play offline against 4 AI bots with live tips",
                 onClick = { showOfflineChessBot = true },
@@ -429,7 +431,7 @@ fun SettingsScreen(
             )
             SettingsRowItem(
                 icon = Icons.Rounded.School,
-                iconBg = Color(0xFF0A84FF),
+                iconBg = PiccioColors.SubtleTileBg,
                 title = "Learn Chess",
                 subtitle = "8 interactive Coach lessons & chess terms",
                 onClick = { showLearnChess = true },
@@ -441,7 +443,7 @@ fun SettingsScreen(
             )
             SettingsRowItem(
                 icon = Icons.Rounded.Style,
-                iconBg = Color(0xFF1E8E6E),
+                iconBg = PiccioColors.SubtleTileBg,
                 title = "Poker vs Bots",
                 subtitle = "Offline Texas Hold'em table with AI players",
                 onClick = { showOfflinePoker = true },
@@ -453,7 +455,7 @@ fun SettingsScreen(
             )
             SettingsRowItem(
                 icon = Icons.Rounded.Casino,
-                iconBg = Color(0xFFD97706),
+                iconBg = PiccioColors.SubtleTileBg,
                 title = "Ludo vs Bots",
                 subtitle = "Offline 2–4 player Ludo against AI bots",
                 onClick = { showOfflineLudo = true },
@@ -469,7 +471,7 @@ fun SettingsScreen(
         ) {
             SettingsRowItem(
                 icon = Icons.Rounded.Security,
-                iconBg = Color(0xFF0A84FF),
+                iconBg = PiccioColors.SubtleTileBg,
                 title = "Two-Factor Auth (2FA)",
                 subtitle = "Authenticator app protection",
                 onClick = onOpenTwoFactor,
@@ -481,7 +483,7 @@ fun SettingsScreen(
             )
             SettingsRowItem(
                 icon = Icons.Rounded.VerifiedUser,
-                iconBg = Color(0xFF1E8E6E),
+                iconBg = PiccioColors.SubtleTileBg,
                 title = "Safety Numbers",
                 subtitle = "Verify E2EE identity keys",
                 onClick = onOpenSafetyNumbers,
@@ -501,13 +503,13 @@ fun SettingsScreen(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF5856D6)),
+                        .background(PiccioColors.SubtleTileBg),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.VpnKey,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = PiccioColors.SoftActionIcon,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -530,17 +532,18 @@ fun SettingsScreen(
                 if (checkingOpk) {
                     CircularProgressIndicator(
                         strokeWidth = 2.dp,
-                        color = PiccioColors.IosBlue,
+                        color = PiccioColors.SoftActionIcon,
                         modifier = Modifier.size(18.dp),
                     )
                 } else {
                     Text(
                         text = "Check",
-                        color = PiccioColors.IosBlue,
-                        fontSize = 14.sp,
+                        color = PiccioColors.SoftActionIcon,
+                        fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
                             .clickable {
                                 scope.launch {
                                     checkingOpk = true
@@ -549,7 +552,7 @@ fun SettingsScreen(
                                     checkingOpk = false
                                 }
                             }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                 }
             }
@@ -560,7 +563,7 @@ fun SettingsScreen(
             )
             SettingsRowItem(
                 icon = Icons.Rounded.Info,
-                iconBg = Color(0xFF2C3444),
+                iconBg = PiccioColors.SubtleTileBg,
                 title = "About Piccio",
                 subtitle = "Beta 0.9.12.7 • Creator & data safety",
                 onClick = onOpenAbout,
@@ -806,7 +809,7 @@ private fun SettingsRowItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = Color.White,
+                tint = PiccioColors.SoftActionIcon,
                 modifier = Modifier.size(18.dp),
             )
         }

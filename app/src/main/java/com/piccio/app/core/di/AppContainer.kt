@@ -123,10 +123,10 @@ class AppContainer(private val appContext: Context) {
             }
             launch {
                 wsClient.onSessionRevoked.collect { reason ->
-                    val msg = if (reason == "logged_in_on_new_device") {
-                        "Signed out because your account was logged in on another device."
-                    } else {
-                        "Your session was revoked. Please sign in again."
+                    val msg = when (reason) {
+                        "logged_in_on_new_device" -> "Signed out because your account was logged in on another device."
+                        "refresh_token_reused" -> "Your session expired for security. Please sign in again."
+                        else -> "Your session was revoked. Please sign in again."
                     }
                     handleForcedLogout(msg)
                 }
