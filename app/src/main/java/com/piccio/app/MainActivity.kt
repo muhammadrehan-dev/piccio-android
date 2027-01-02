@@ -55,10 +55,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -300,6 +302,7 @@ private fun PiccioRoot(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val backStack = remember { mutableStateListOf<ScreenRoute>(ScreenRoute.Home) }
+    var selectedHomeTab by rememberSaveable { mutableIntStateOf(0) }
     val isAuthenticated = authState.status == AuthStatus.AUTHENTICATED
     val homeOpenMusicTrigger = remember { kotlinx.coroutines.flow.MutableStateFlow(0) }
 
@@ -392,6 +395,7 @@ private fun PiccioRoot(
         if (authState.status != AuthStatus.AUTHENTICATED) {
             backStack.clear()
             backStack.add(ScreenRoute.Home)
+            selectedHomeTab = 0
         }
     }
 
@@ -561,6 +565,8 @@ private fun PiccioRoot(
                     AuthStatus.AUTHENTICATED -> when (val top = backStack.lastOrNull() ?: ScreenRoute.Home) {
                         is ScreenRoute.Home -> HomeShellScreen(
                             container = container,
+                            selectedTab = selectedHomeTab,
+                            onSelectTab = { selectedHomeTab = it },
                             openMusicTrigger = homeOpenMusicTrigger.collectAsState().value,
                             onOpenConversation = { conv ->
                                 push(

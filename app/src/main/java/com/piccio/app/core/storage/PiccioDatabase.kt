@@ -487,7 +487,8 @@ class PiccioDatabase(
                    recipient_user_id, group_id, kind, text, media_json, local_media_path,
                    status, is_outgoing, created_at_ms,
                    is_edited, edited_at_ms, is_deleted, reactions_json,
-                   reply_to_json, is_forwarded, is_pinned, is_starred
+                   reply_to_json, is_forwarded, is_pinned, is_starred,
+                   delivered_at_ms, read_at_ms
             FROM messages
             WHERE conversation_id = ?
             ORDER BY created_at_ms DESC
@@ -499,7 +500,8 @@ class PiccioDatabase(
                    recipient_user_id, group_id, kind, text, media_json, local_media_path,
                    status, is_outgoing, created_at_ms,
                    is_edited, edited_at_ms, is_deleted, reactions_json,
-                   reply_to_json, is_forwarded, is_pinned, is_starred
+                   reply_to_json, is_forwarded, is_pinned, is_starred,
+                   delivered_at_ms, read_at_ms
             FROM messages
             WHERE conversation_id = ?
             ORDER BY created_at_ms ASC
@@ -560,6 +562,8 @@ class PiccioDatabase(
             put("is_forwarded", if (msg.isForwarded) 1 else 0)
             put("is_pinned", if (msg.isPinned) 1 else 0)
             put("is_starred", if (msg.isStarred) 1 else 0)
+            if (msg.deliveredAtMs != null) put("delivered_at_ms", msg.deliveredAtMs) else putNull("delivered_at_ms")
+            if (msg.readAtMs != null) put("read_at_ms", msg.readAtMs) else putNull("read_at_ms")
         }
         db.insertWithOnConflict("messages", null, mcv, SQLiteDatabase.CONFLICT_REPLACE)
 
@@ -711,6 +715,7 @@ class PiccioDatabase(
     suspend fun updateMessageStatus(
         messageIdOrClientId: String,
         newStatus: MessageStatus,
+        eventAtMs: Long = System.currentTimeMillis(),
     ) = withContext(Dispatchers.IO) {
         val db = ensureDb()
         val mappedLocalId = db.rawQuery(
@@ -720,18 +725,37 @@ class PiccioDatabase(
 
         val lookupId = mappedLocalId ?: messageIdOrClientId
         val found = db.rawQuery(
-            "SELECT id, conversation_id, status FROM messages WHERE id = ? OR client_msg_id = ? LIMIT 1",
+            "SELECT id, conversation_id, status, delivered_at_ms, read_at_ms FROM messages WHERE id = ? OR client_msg_id = ? LIMIT 1",
             arrayOf(lookupId, lookupId),
         ).use { c ->
             if (!c.moveToFirst()) null
-            else Triple(c.getString(0), c.getString(1), MessageStatus.fromString(c.getString(2)))
+            else listOf<Any?>(
+                c.getString(0),
+                c.getString(1),
+                MessageStatus.fromString(c.getString(2)),
+                if (c.isNull(3)) null else c.getLong(3),
+                if (c.isNull(4)) null else c.getLong(4),
+            )
         } ?: return@withContext
 
-        val (rowId, convId, currentStatus) = found
-        if (newStatus != MessageStatus.FAILED && newStatus.rank <= currentStatus.rank) {
+        val rowId = found[0] as String
+        val convId = found[1] as String
+        val currentStatus = found[2] as MessageStatus
+        val existingDeliveredAt = found[3] as Long?
+        val existingReadAt = found[4] as Long?
+
+        val statusShouldAdvance = newStatus == MessageStatus.FAILED || newStatus.rank > currentStatus.rank
+        val needsDeliveredTs = (newStatus == MessageStatus.DELIVERED || newStatus == MessageStatus.READ) && existingDeliveredAt == null
+        val needsReadTs = newStatus == MessageStatus.READ && existingReadAt == null
+
+        if (!statusShouldAdvance && !needsDeliveredTs && !needsReadTs) {
             return@withContext
         }
-        val cv = ContentValues().apply { put("status", newStatus.wireName) }
+        val cv = ContentValues().apply {
+            if (statusShouldAdvance) put("status", newStatus.wireName)
+            if (needsDeliveredTs) put("delivered_at_ms", eventAtMs)
+            if (needsReadTs) put("read_at_ms", eventAtMs)
+        }
         db.update("messages", cv, "id = ?", arrayOf(rowId))
         refreshConversationLastStatus(db, convId)
         notifyChanged()
@@ -755,7 +779,8 @@ class PiccioDatabase(
                        recipient_user_id, group_id, kind, text, media_json, local_media_path,
                        status, is_outgoing, created_at_ms,
                        is_edited, edited_at_ms, is_deleted, reactions_json,
-                       reply_to_json, is_forwarded, is_pinned, is_starred
+                       reply_to_json, is_forwarded, is_pinned, is_starred,
+                       delivered_at_ms, read_at_ms
                 FROM messages
                 WHERE conversation_id = ? AND is_outgoing = 0 AND status != ?
                 """.trimIndent()
@@ -766,7 +791,8 @@ class PiccioDatabase(
                        recipient_user_id, group_id, kind, text, media_json, local_media_path,
                        status, is_outgoing, created_at_ms,
                        is_edited, edited_at_ms, is_deleted, reactions_json,
-                       reply_to_json, is_forwarded, is_pinned, is_starred
+                       reply_to_json, is_forwarded, is_pinned, is_starred,
+                       delivered_at_ms, read_at_ms
                 FROM messages
                 WHERE conversation_id = ? AND is_outgoing = 0 AND status != ? AND kind != 'audio'
                 """.trimIndent()
@@ -801,7 +827,8 @@ class PiccioDatabase(
                    recipient_user_id, group_id, kind, text, media_json, local_media_path,
                    status, is_outgoing, created_at_ms,
                    is_edited, edited_at_ms, is_deleted, reactions_json,
-                   reply_to_json, is_forwarded, is_pinned, is_starred
+                   reply_to_json, is_forwarded, is_pinned, is_starred,
+                   delivered_at_ms, read_at_ms
             FROM messages
             WHERE conversation_id = ?
             ORDER BY created_at_ms DESC
@@ -1001,7 +1028,8 @@ class PiccioDatabase(
                    recipient_user_id, group_id, kind, text, media_json, local_media_path,
                    status, is_outgoing, created_at_ms,
                    is_edited, edited_at_ms, is_deleted, reactions_json,
-                   reply_to_json, is_forwarded, is_pinned, is_starred
+                   reply_to_json, is_forwarded, is_pinned, is_starred,
+                   delivered_at_ms, read_at_ms
             FROM messages
             WHERE is_starred = 1 AND is_deleted = 0
             ORDER BY created_at_ms DESC
@@ -1089,7 +1117,8 @@ class PiccioDatabase(
                    recipient_user_id, group_id, kind, text, media_json, local_media_path,
                    status, is_outgoing, created_at_ms,
                    is_edited, edited_at_ms, is_deleted, reactions_json,
-                   reply_to_json, is_forwarded, is_pinned, is_starred
+                   reply_to_json, is_forwarded, is_pinned, is_starred,
+                   delivered_at_ms, read_at_ms
             FROM messages
             WHERE id = ? OR client_msg_id = ?
             LIMIT 1
@@ -1107,7 +1136,8 @@ class PiccioDatabase(
                        recipient_user_id, group_id, kind, text, media_json, local_media_path,
                        status, is_outgoing, created_at_ms,
                        is_edited, edited_at_ms, is_deleted, reactions_json,
-                       reply_to_json, is_forwarded, is_pinned, is_starred
+                       reply_to_json, is_forwarded, is_pinned, is_starred,
+                       delivered_at_ms, read_at_ms
                 FROM messages
                 WHERE conversation_id = ? AND is_outgoing = 1 AND status IN ('pending', 'failed')
                 ORDER BY created_at_ms ASC
@@ -1328,6 +1358,8 @@ class PiccioDatabase(
             isForwarded = if (columnCount > 19) getInt(19) == 1 else false,
             isPinned = if (columnCount > 20) getInt(20) == 1 else false,
             isStarred = if (columnCount > 21) getInt(21) == 1 else false,
+            deliveredAtMs = if (columnCount > 22 && !isNull(22)) getLong(22) else null,
+            readAtMs = if (columnCount > 23 && !isNull(23)) getLong(23) else null,
         )
     }
 
@@ -1428,7 +1460,9 @@ class PiccioDatabase(
                     reply_to_json TEXT,
                     is_forwarded INTEGER NOT NULL DEFAULT 0,
                     is_pinned INTEGER NOT NULL DEFAULT 0,
-                    is_starred INTEGER NOT NULL DEFAULT 0
+                    is_starred INTEGER NOT NULL DEFAULT 0,
+                    delivered_at_ms INTEGER,
+                    read_at_ms INTEGER
                 )
                 """.trimIndent(),
             )
@@ -1633,6 +1667,10 @@ class PiccioDatabase(
                     """.trimIndent(),
                 )
             }
+            if (oldVersion < 6) {
+                runCatching { db.execSQL("ALTER TABLE messages ADD COLUMN delivered_at_ms INTEGER") }
+                runCatching { db.execSQL("ALTER TABLE messages ADD COLUMN read_at_ms INTEGER") }
+            }
         }
     }
 
@@ -1726,6 +1764,6 @@ class PiccioDatabase(
 
     companion object {
         private const val DB_NAME = "piccio_native_encrypted.db"
-        private const val DB_VERSION = 5
+        private const val DB_VERSION = 6
     }
 }

@@ -1,7 +1,10 @@
 package com.piccio.app.ui.chats
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +66,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -156,20 +161,26 @@ fun ChatsListScreen(
         }
     }
 
+    val chatsListState = rememberLazyListState()
+    val showCompactTitle by remember(chatsListState) {
+        derivedStateOf {
+            chatsListState.firstVisibleItemIndex > 0 ||
+                chatsListState.firstVisibleItemScrollOffset > 52
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding(),
     ) {
-        // 1. Top circular glass action bar (matching screenshot: (...) on left, Group & green (+) on right)
-        Row(
+        // 1. Pinned iOS Top Action Bar (only this stays fixed while large title, search & chips scroll away)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Box {
+            Box(modifier = Modifier.align(Alignment.CenterStart)) {
                 GlassCircleButton(onClick = { showMoreMenu = true }, size = 34.dp) {
                     Icon(
                         Icons.Rounded.MoreHoriz,
@@ -241,7 +252,38 @@ fun ChatsListScreen(
                 }
             }
 
+            // Compact centered iOS title fades in smoothly once the large header scrolls up
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showCompactTitle,
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(120)),
+                modifier = Modifier.align(Alignment.Center),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (groupsOnly) "Groups" else "Chats",
+                        fontSize = 16.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFECEFF4),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when (wsState) {
+                                    WsConnectionState.CONNECTED -> PiccioColors.OnlineDot
+                                    WsConnectionState.CONNECTING -> Color(0xFFFFC107)
+                                    WsConnectionState.DISCONNECTED -> Color.Gray
+                                },
+                            ),
+                    )
+                }
+            }
+
             Row(
+                modifier = Modifier.align(Alignment.CenterEnd),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -279,194 +321,208 @@ fun ChatsListScreen(
             }
         }
 
-        // 2. Large iOS 'Chats' / 'Groups' title + live WebSocket connection dot
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = if (groupsOnly) "Groups" else "Chats",
-                fontSize = 32.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                letterSpacing = (-0.5).sp,
-            )
-            Spacer(Modifier.width(10.dp))
-            Box(
-                modifier = Modifier
-                    .size(9.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when (wsState) {
-                            WsConnectionState.CONNECTED -> PiccioColors.OnlineDot
-                            WsConnectionState.CONNECTING -> Color(0xFFFFC107)
-                            WsConnectionState.DISCONNECTED -> Color.Gray
-                        },
-                    ),
+        if (showCompactTitle) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = Color.White.copy(alpha = 0.07f),
             )
         }
 
-        Spacer(Modifier.height(10.dp))
-
-        // 3. Frosted Glass Pill Search Bar
-        Row(
+        // Unified scrollable list: Large title, Search Bar & Filter Pills scroll away smoothly like iOS WhatsApp
+        LazyColumn(
+            state = chatsListState,
             modifier = Modifier
+                .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .height(42.dp)
-                .glassSurface(
-                    shape = RoundedCornerShape(14.dp),
-                    fillColor = PiccioColors.GlassFillLight,
-                )
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(bottom = 124.dp),
         ) {
-            Icon(
-                Icons.Rounded.Search,
-                contentDescription = "Search",
-                tint = PiccioColors.DarkTextSecondary,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (searchQuery.isEmpty()) {
-                    Text(
-                        text = when {
-                            groupsOnly && filterIndex == 1 -> "Search unread groups"
-                            groupsOnly || filterIndex == 2 -> "Search groups"
-                            filterIndex == 1 -> "Search unread chats"
-                            else -> "Search chats"
-                        },
-                        color = PiccioColors.DarkTextSecondary,
-                        fontSize = 15.sp,
-                    )
-                }
-                BasicTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
-                    cursorBrush = SolidColor(PiccioColors.IosBlue),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (searchQuery.isNotEmpty()) {
-                Icon(
-                    Icons.Rounded.Close,
-                    contentDescription = "Clear",
-                    tint = PiccioColors.DarkTextSecondary,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clickable { searchQuery = "" },
-                )
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        // 4. Horizontal Glass Filter Chips (All | Unread | Groups)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GlassFilterPill(
-                label = "All",
-                selected = filterIndex == 0,
-                onClick = { filterIndex = 0 },
-            )
-            GlassFilterPill(
-                label = if (unreadChatsCount > 0) "Unread $unreadChatsCount" else "Unread",
-                selected = filterIndex == 1,
-                onClick = { filterIndex = 1 },
-            )
-            if (!groupsOnly) {
-                GlassFilterPill(
-                    label = if (groupsCount > 0) "Groups $groupsCount" else "Groups",
-                    selected = filterIndex == 2,
-                    onClick = { filterIndex = 2 },
-                )
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        // 5. Conversations List
-        if (filtered.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(bottom = 96.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .padding(horizontal = 28.dp)
-                        .glassSurface(shape = RoundedCornerShape(24.dp))
-                        .padding(horizontal = 24.dp, vertical = 22.dp),
-                ) {
-                    Text(
-                        text = when {
-                            searchQuery.isNotBlank() -> "No matching local chats"
-                            filterIndex == 1 -> "All caught up!"
-                            filterIndex == 2 -> "No encrypted groups yet"
-                            else -> "No encrypted chats yet"
-                        },
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = if (searchQuery.isNotBlank()) {
-                            "Tap below to search all Piccio users."
-                        } else {
-                            "Tap + at the top right to find contacts or start an E2EE group."
-                        },
-                        fontSize = 13.sp,
-                        color = PiccioColors.DarkTextSecondary,
-                    )
-                    Spacer(Modifier.height(14.dp))
+            item(key = "chats_scrollable_header") {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // 2. Large iOS 'Chats' / 'Groups' title + live WebSocket connection dot
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(PiccioColors.IosBlue)
-                            .clickable(onClick = onOpenUserSearch)
-                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (groupsOnly) "Groups" else "Chats",
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            letterSpacing = (-0.5).sp,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when (wsState) {
+                                        WsConnectionState.CONNECTED -> PiccioColors.OnlineDot
+                                        WsConnectionState.CONNECTING -> Color(0xFFFFC107)
+                                        WsConnectionState.DISCONNECTED -> Color.Gray
+                                    },
+                                ),
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    // 3. Frosted Glass Pill Search Bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .height(42.dp)
+                            .glassSurface(
+                                shape = RoundedCornerShape(14.dp),
+                                fillColor = PiccioColors.GlassFillLight,
+                            )
+                            .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            Icons.Rounded.PersonSearch,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp),
+                            Icons.Rounded.Search,
+                            contentDescription = "Search",
+                            tint = PiccioColors.DarkTextSecondary,
+                            modifier = Modifier.size(20.dp),
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "Find People",
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp,
-                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = when {
+                                        groupsOnly && filterIndex == 1 -> "Search unread groups"
+                                        groupsOnly || filterIndex == 2 -> "Search groups"
+                                        filterIndex == 1 -> "Search unread chats"
+                                        else -> "Search chats"
+                                    },
+                                    color = PiccioColors.DarkTextSecondary,
+                                    fontSize = 15.sp,
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                                cursorBrush = SolidColor(Color(0xFFECEFF4)),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (searchQuery.isNotEmpty()) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Clear",
+                                tint = PiccioColors.DarkTextSecondary,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { searchQuery = "" },
+                            )
+                        }
                     }
+
+                    Spacer(Modifier.height(12.dp))
+
+                    // 4. Horizontal Glass Filter Chips (All | Unread | Groups)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        GlassFilterPill(
+                            label = "All",
+                            selected = filterIndex == 0,
+                            onClick = { filterIndex = 0 },
+                        )
+                        GlassFilterPill(
+                            label = if (unreadChatsCount > 0) "Unread $unreadChatsCount" else "Unread",
+                            selected = filterIndex == 1,
+                            onClick = { filterIndex = 1 },
+                        )
+                        if (!groupsOnly) {
+                            GlassFilterPill(
+                                label = if (groupsCount > 0) "Groups $groupsCount" else "Groups",
+                                selected = filterIndex == 2,
+                                onClick = { filterIndex = 2 },
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
                 }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .navigationBarsPadding(),
-                contentPadding = PaddingValues(bottom = 124.dp),
-            ) {
+
+            if (filtered.isEmpty()) {
+                item(key = "chats_empty") {
+                    Box(
+                        modifier = Modifier
+                            .fillParentMaxHeight(0.62f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(horizontal = 36.dp),
+                        ) {
+                            Text(
+                                text = when {
+                                    searchQuery.isNotBlank() -> "No matching chats"
+                                    filterIndex == 1 -> "No unread chats"
+                                    filterIndex == 2 -> "No groups yet"
+                                    else -> "No chats yet"
+                                },
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFECEFF4),
+                            )
+                            if (filterIndex != 1 || searchQuery.isNotBlank()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = when {
+                                        searchQuery.isNotBlank() -> "Search by exact username to find someone on Piccio."
+                                        filterIndex == 2 -> "Tap + to create a private group."
+                                        else -> "Tap + to find someone by username or start a group."
+                                    },
+                                    fontSize = 13.sp,
+                                    color = PiccioColors.DarkTextSecondary,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
+                                Spacer(Modifier.height(14.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(Color(0xFF1F232C))
+                                        .clickable(
+                                            onClick = if (filterIndex == 2 && searchQuery.isBlank()) onOpenCreateGroup else onOpenUserSearch,
+                                        )
+                                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PersonSearch,
+                                        contentDescription = null,
+                                        tint = Color(0xFFECEFF4),
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = if (filterIndex == 2 && searchQuery.isBlank()) "New Group" else "Find People",
+                                        color = Color(0xFFECEFF4),
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 13.5.sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
                 items(filtered, key = { it.conversationId }) { conv ->
                     val isOnline = !conv.isGroup &&
                         conv.peerUserId != null &&
@@ -494,12 +550,13 @@ fun ChatsListScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "Search all Piccio users for \"$searchQuery\"",
-                                color = PiccioColors.IosBlueLight,
-                                fontSize = 14.sp,
+                                text = "Search Piccio users for \"$searchQuery\"",
+                                color = Color(0xFFECEFF4),
+                                fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF1F232C))
                                     .clickable(onClick = onOpenUserSearch)
                                     .padding(horizontal = 14.dp, vertical = 8.dp),
                             )

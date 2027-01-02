@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -178,6 +179,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -211,6 +213,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -426,6 +429,8 @@ fun ChatScreen(
     var pendingDeleteMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var messageInfoTarget by remember { mutableStateOf<ChatMessage?>(null) }
     var reactionsDetailTarget by remember { mutableStateOf<Pair<String, String?>?>(null) }
+    var quickReactTarget by remember(conversationId) { mutableStateOf<Pair<ChatMessage, Int>?>(null) }
+    var fullEmojiReactTarget by remember(conversationId) { mutableStateOf<ChatMessage?>(null) }
     var highlightedMessageId by remember(conversationId) { mutableStateOf<String?>(null) }
     var highlightPulseSeq by remember(conversationId) { mutableIntStateOf(0) }
     var highlightJob by remember(conversationId) { mutableStateOf<Job?>(null) }
@@ -1053,7 +1058,16 @@ fun ChatScreen(
     }
 
     val listState = rememberLazyListState()
+    val chatDensity = LocalDensity.current
     var initialScrollDone by remember(conversationId) { mutableStateOf(false) }
+    BackHandler(enabled = quickReactTarget != null) {
+        quickReactTarget = null
+    }
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress && quickReactTarget != null) {
+            quickReactTarget = null
+        }
+    }
     val newestKey = listItems.firstOrNull()?.key
     val showScrollToBottom by remember(listState) {
         derivedStateOf {
@@ -1136,6 +1150,7 @@ fun ChatScreen(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1625,7 +1640,32 @@ fun ChatScreen(
                                         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                                         keyboardController?.hide()
                                         showEmojiPicker = false
+                                        quickReactTarget = null
                                         selectedActionMessage = msg
+                                    },
+                                    onDoubleTap = {
+                                        if (!msg.isDeleted &&
+                                            activeRestriction != ChatRestriction.NOT_GROUP_MEMBER &&
+                                            activeRestriction != ChatRestriction.USER_LOGGED_OUT
+                                        ) {
+                                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                            val layoutInfo = listState.layoutInfo
+                                            val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == msg.id }
+                                            val pillH = with(chatDensity) { 48.dp.roundToPx() }
+                                            val gap = with(chatDensity) { 6.dp.roundToPx() }
+                                            val minY = with(chatDensity) { 10.dp.roundToPx() }
+                                            val boxH = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset)
+                                                .coerceAtLeast(pillH + minY * 2)
+                                            val computedY = if (itemInfo != null) {
+                                                val itemTopFromBoxTop =
+                                                    layoutInfo.viewportEndOffset - (itemInfo.offset + itemInfo.size)
+                                                (itemTopFromBoxTop - pillH - gap)
+                                                    .coerceIn(minY, (boxH - pillH - minY).coerceAtLeast(minY))
+                                            } else {
+                                                minY
+                                            }
+                                            quickReactTarget = msg to computedY
+                                        }
                                     },
                                     onOpenReactionsSheet = { tappedEmoji ->
                                         reactionsDetailTarget = msg.id to tappedEmoji
@@ -1685,6 +1725,90 @@ fun ChatScreen(
                         }
                     }
                 }
+                }
+            }
+
+            // Double-tap floating emoji reaction snackbar pill (on top of tapped message)
+            var cachedQuickReact by remember { mutableStateOf<Pair<ChatMessage, Int>?>(null) }
+            if (quickReactTarget != null) {
+                cachedQuickReact = quickReactTarget
+            }
+            if (quickReactTarget != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() },
+                            onClick = { quickReactTarget = null },
+                        ),
+                )
+            }
+            val activeQuick = cachedQuickReact
+            if (activeQuick != null) {
+                val (targetMsg, anchorY) = activeQuick
+                val liveTarget = messages.firstOrNull { it.id == targetMsg.id } ?: targetMsg
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = quickReactTarget != null,
+                    enter = fadeIn(tween(120)) + scaleIn(tween(140), initialScale = 0.86f),
+                    exit = fadeOut(tween(90)) + scaleOut(tween(90), targetScale = 0.90f),
+                    modifier = Modifier
+                        .align(if (liveTarget.isOutgoing) Alignment.TopEnd else Alignment.TopStart)
+                        .padding(horizontal = 12.dp)
+                        .offset { IntOffset(0, anchorY) },
+                ) {
+                    val quickEmojis = remember { listOf("❤️", "😂", "😮", "😢", "🙏", "👍") }
+                    Row(
+                        modifier = Modifier
+                            .shadow(10.dp, RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color(0xF5191D26))
+                            .border(0.6.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        quickEmojis.forEach { emoji ->
+                            val reactedByMe = currentUserId != null &&
+                                liveTarget.reactions[emoji]?.contains(currentUserId) == true
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(if (reactedByMe) Color(0xFF283142) else Color.Transparent)
+                                    .clickable {
+                                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                        quickReactTarget = null
+                                        scope.launch {
+                                            runCatching { container.chatEngine.toggleReaction(liveTarget, emoji) }
+                                                .onFailure { onShowMessage("Reaction failed: ${it.message}") }
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(text = emoji, fontSize = 20.sp)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 2.dp)
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.09f))
+                                .clickable {
+                                    quickReactTarget = null
+                                    fullEmojiReactTarget = liveTarget
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "More emojis",
+                                tint = Color(0xFFD6DBE4),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -2575,6 +2699,16 @@ fun ChatScreen(
         }
     }
 
+    // Native iOS WhatsApp-style Message Info sliding smoothly from the right edge (zero dialog lag)
+    MessageInfoSidePanel(
+        container = container,
+        isGroup = isGroup,
+        groupId = groupId,
+        message = messageInfoTarget,
+        onDismiss = { messageInfoTarget = null },
+    )
+    }
+
     if (showIdentityChangeDialog && peerUserId != null) {
         androidx.compose.material3.AlertDialog(
             containerColor = Color(0xFF161A22),
@@ -2721,18 +2855,32 @@ fun ChatScreen(
         )
     }
 
-    messageInfoTarget?.let { infoMsg ->
-        if (isGroup && groupId != null) {
-            GroupMessageInfoSheet(
-                container = container,
-                groupId = groupId,
-                message = infoMsg,
-                onDismiss = { messageInfoTarget = null },
-            )
-        } else {
-            DmMessageInfoSheet(
-                message = infoMsg,
-                onDismiss = { messageInfoTarget = null },
+    fullEmojiReactTarget?.let { targetMsg ->
+        ModalBottomSheet(
+            onDismissRequest = { fullEmojiReactTarget = null },
+            containerColor = Color(0xFA14161B),
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+            dragHandle = {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp, bottom = 6.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.22f)),
+                )
+            },
+        ) {
+            PiccioEmojiPickerView(
+                onEmojiSelected = { emoji ->
+                    fullEmojiReactTarget = null
+                    scope.launch {
+                        runCatching { container.chatEngine.toggleReaction(targetMsg, emoji) }
+                            .onFailure { onShowMessage("Reaction failed: ${it.message}") }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(310.dp),
             )
         }
     }
@@ -3272,6 +3420,7 @@ private fun LightMessageBubble(
     onSwipeReply: () -> Unit = {},
     onSwipeInfo: () -> Unit = {},
     onLongPress: () -> Unit,
+    onDoubleTap: () -> Unit = {},
     onOpenReactionsSheet: (String?) -> Unit,
     resolveReplySender: (String) -> String = { "Message" },
     isHighlighted: Boolean = false,
@@ -3300,13 +3449,9 @@ private fun LightMessageBubble(
     val swipeMaxPx = remember(density) { with(density) { 74.dp.toPx() } }
     val canSwipeInfo = isOut && !msg.isDeleted
     val minSwipePx = if (canSwipeInfo) -swipeMaxPx else 0f
-    var rawSwipePx by remember(msg.id) { mutableFloatStateOf(0f) }
-    var isDraggingSwipe by remember(msg.id) { mutableStateOf(false) }
-    val animatedSwipePx by animateFloatAsState(
-        targetValue = rawSwipePx,
-        animationSpec = if (isDraggingSwipe) tween(0) else spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
-        label = "swipe_reply",
-    )
+    // Zero-recomposition GPU-only drag via Animatable + graphicsLayer
+    val swipeAnim = remember(msg.id) { Animatable(0f) }
+    val swipeScope = rememberCoroutineScope()
 
     val highlightAlpha = remember(msg.id) { Animatable(0f) }
     LaunchedEffect(isHighlighted, highlightPulseKey) {
@@ -3346,19 +3491,24 @@ private fun LightMessageBubble(
                 if (!msg.isDeleted) {
                     mod.pointerInput(msg.id, canSwipeInfo) {
                         detectHorizontalDragGestures(
-                            onDragStart = { isDraggingSwipe = true },
                             onHorizontalDrag = { change, dragAmount ->
-                                val next = (rawSwipePx + dragAmount).coerceIn(minSwipePx, swipeMaxPx)
-                                if (next != 0f || rawSwipePx != 0f) {
+                                val current = swipeAnim.value
+                                val next = (current + dragAmount).coerceIn(minSwipePx, swipeMaxPx)
+                                if (next != 0f || current != 0f) {
                                     change.consume()
-                                    rawSwipePx = next
+                                    swipeScope.launch { swipeAnim.snapTo(next) }
                                 }
                             },
                             onDragEnd = {
-                                val fireReply = rawSwipePx >= swipeTriggerPx
-                                val fireInfo = canSwipeInfo && rawSwipePx <= -swipeTriggerPx
-                                isDraggingSwipe = false
-                                rawSwipePx = 0f
+                                val finalOffset = swipeAnim.value
+                                val fireReply = finalOffset >= swipeTriggerPx
+                                val fireInfo = canSwipeInfo && finalOffset <= -swipeTriggerPx
+                                swipeScope.launch {
+                                    swipeAnim.animateTo(
+                                        0f,
+                                        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                                    )
+                                }
                                 if (fireReply) {
                                     onSwipeReply()
                                 } else if (fireInfo) {
@@ -3366,8 +3516,12 @@ private fun LightMessageBubble(
                                 }
                             },
                             onDragCancel = {
-                                isDraggingSwipe = false
-                                rawSwipePx = 0f
+                                swipeScope.launch {
+                                    swipeAnim.animateTo(
+                                        0f,
+                                        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                                    )
+                                }
                             },
                         )
                     }
@@ -3376,53 +3530,47 @@ private fun LightMessageBubble(
                 }
             },
     ) {
-        // Peeking circular Reply indicator on left edge during swipe-right
-        val replyFraction = (animatedSwipePx / swipeTriggerPx).coerceIn(0f, 1f)
-        if (replyFraction > 0.08f) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 6.dp)
-                    .size(30.dp)
-                    .graphicsLayer {
-                        alpha = replyFraction
-                        scaleX = 0.65f + 0.35f * replyFraction
-                        scaleY = 0.65f + 0.35f * replyFraction
-                    }
-                    .clip(CircleShape)
-                    .background(
-                        if (replyFraction >= 0.98f) Color(0xFF1E4F5E)
-                        else Color(0xCC1E2430),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Reply,
-                    contentDescription = "Reply",
-                    tint = Color.White,
-                    modifier = Modifier.size(17.dp),
-                )
-            }
+        // Peeking circular Reply indicator on left edge (GPU-only, zero recomposition)
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 6.dp)
+                .size(30.dp)
+                .graphicsLayer {
+                    val f = (swipeAnim.value / swipeTriggerPx).coerceIn(0f, 1f)
+                    alpha = if (f > 0.08f) f else 0f
+                    val s = 0.65f + 0.35f * f
+                    scaleX = s
+                    scaleY = s
+                }
+                .clip(CircleShape)
+                .background(Color(0xFF1E4F5E)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Reply,
+                contentDescription = "Reply",
+                tint = Color.White,
+                modifier = Modifier.size(17.dp),
+            )
         }
 
-        // Peeking circular Info indicator on right edge during swipe-left (iOS style)
-        val infoFraction = (-animatedSwipePx / swipeTriggerPx).coerceIn(0f, 1f)
-        if (canSwipeInfo && infoFraction > 0.08f) {
+        // Peeking circular Info indicator on right edge during swipe-left (GPU-only, zero recomposition)
+        if (canSwipeInfo) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = 6.dp)
                     .size(30.dp)
                     .graphicsLayer {
-                        alpha = infoFraction
-                        scaleX = 0.65f + 0.35f * infoFraction
-                        scaleY = 0.65f + 0.35f * infoFraction
+                        val f = (-swipeAnim.value / swipeTriggerPx).coerceIn(0f, 1f)
+                        alpha = if (f > 0.08f) f else 0f
+                        val s = 0.65f + 0.35f * f
+                        scaleX = s
+                        scaleY = s
                     }
                     .clip(CircleShape)
-                    .background(
-                        if (infoFraction >= 0.98f) Color(0xFF1E4F5E)
-                        else Color(0xCC1E2430),
-                    ),
+                    .background(Color(0xFF1E4F5E)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -3437,7 +3585,7 @@ private fun LightMessageBubble(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer { translationX = animatedSwipePx }
+            .graphicsLayer { translationX = swipeAnim.value }
             .padding(vertical = 1.dp),
         horizontalArrangement = if (isOut) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom,
@@ -3484,6 +3632,7 @@ private fun LightMessageBubble(
                 .combinedClickable(
                     onClick = { if (canRetry) onRetry() },
                     onLongClick = onLongPress,
+                    onDoubleClick = if (!msg.isDeleted) onDoubleTap else null,
                 )
                 .padding(
                     start = when {
@@ -3629,7 +3778,11 @@ private fun LightMessageBubble(
                         .heightIn(min = 150.dp, max = 310.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF14171E))
-                        .combinedClickable(onClick = onOpenMedia, onLongClick = onLongPress),
+                        .combinedClickable(
+                            onClick = onOpenMedia,
+                            onLongClick = onLongPress,
+                            onDoubleClick = if (!msg.isDeleted) onDoubleTap else null,
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (localFile != null) {
@@ -3876,7 +4029,11 @@ private fun LightMessageBubble(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color.Black.copy(alpha = 0.22f))
-                        .combinedClickable(onClick = onOpenMedia, onLongClick = onLongPress)
+                        .combinedClickable(
+                            onClick = onOpenMedia,
+                            onLongClick = onLongPress,
+                            onDoubleClick = if (!msg.isDeleted) onDoubleTap else null,
+                        )
                         .padding(9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -3925,6 +4082,7 @@ private fun LightMessageBubble(
                             onOpenUrl = onOpenUrl,
                             onTapNonUrl = { if (canRetry) onRetry() },
                             onLongPress = onLongPress,
+                            onDoubleTap = onDoubleTap,
                         )
                         Spacer(Modifier.width(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3969,6 +4127,7 @@ private fun LightMessageBubble(
                             onOpenUrl = onOpenUrl,
                             onTapNonUrl = { if (canRetry) onRetry() },
                             onLongPress = onLongPress,
+                            onDoubleTap = onDoubleTap,
                         )
                     }
 
@@ -4044,6 +4203,7 @@ private fun LinkableMessageText(
     onOpenUrl: (String) -> Unit,
     onTapNonUrl: () -> Unit,
     onLongPress: () -> Unit,
+    onDoubleTap: () -> Unit = {},
 ) {
     var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
     Text(
@@ -4054,7 +4214,7 @@ private fun LinkableMessageText(
             lineHeight = 20.sp,
         ),
         onTextLayout = { layoutResult = it },
-        modifier = modifier.pointerInput(annotated, onLongPress) {
+        modifier = modifier.pointerInput(annotated, onLongPress, onDoubleTap) {
             detectTapGestures(
                 onTap = { pos ->
                     val offset = layoutResult?.getOffsetForPosition(pos)
@@ -4064,6 +4224,7 @@ private fun LinkableMessageText(
                     }
                     if (url != null) onOpenUrl(url) else onTapNonUrl()
                 },
+                onDoubleTap = { onDoubleTap() },
                 onLongPress = { onLongPress() },
             )
         },

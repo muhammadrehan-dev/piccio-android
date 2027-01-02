@@ -41,7 +41,6 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
@@ -115,8 +114,6 @@ fun SettingsScreen(
     val user = authState.user
     val scope = rememberCoroutineScope()
 
-    var opkCount by remember { mutableStateOf<Int?>(null) }
-    var checkingOpk by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
     var showAvatarSheet by remember { mutableStateOf(false) }
     var showGamesHub by remember { mutableStateOf(false) }
@@ -180,12 +177,6 @@ fun SettingsScreen(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) launchAvatarCamera() else galleryLauncher.launch("image/*")
-    }
-
-    LaunchedEffect(Unit) {
-        checkingOpk = true
-        runCatching { container.authRepo.getRemoteOpkCount() }.onSuccess { opkCount = it }
-        checkingOpk = false
     }
 
     val musicTrailing = remember(likedMusic.size, offlineMusic.size, musicHistoryTotal) {
@@ -389,48 +380,6 @@ fun SettingsScreen(
                 title = "Safety Numbers",
                 onClick = onOpenSafetyNumbers,
             )
-            ProfileHairline()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = !checkingOpk) {
-                        scope.launch {
-                            checkingOpk = true
-                            val c = container.authRepo.checkAndReplenishPreKeys()
-                            if (c >= 0) opkCount = c
-                            checkingOpk = false
-                        }
-                    }
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.VpnKey,
-                    contentDescription = null,
-                    tint = PiccioColors.SoftActionIcon,
-                    modifier = Modifier.size(19.dp),
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = "Encryption Keys",
-                    fontSize = 14.5.sp,
-                    color = Color(0xFFECEFF4),
-                    modifier = Modifier.weight(1f),
-                )
-                if (checkingOpk) {
-                    CircularProgressIndicator(
-                        strokeWidth = 1.8.dp,
-                        color = PiccioColors.SoftActionIcon,
-                        modifier = Modifier.size(15.dp),
-                    )
-                } else {
-                    Text(
-                        text = opkCount?.let { "$it ready" } ?: "Check",
-                        color = PiccioColors.DarkTextSecondary,
-                        fontSize = 12.5.sp,
-                    )
-                }
-            }
             ProfileHairline()
             MinimalProfileRow(
                 icon = Icons.Outlined.Info,

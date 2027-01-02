@@ -900,6 +900,12 @@ class ChatEngine(
                     "sent" -> MessageStatus.SENT
                     else -> return
                 }
+                val receiptTsMs = listOf("read_at", "delivered_at", "timestamp", "updated_at")
+                    .firstNotNullOfOrNull { key ->
+                        frame[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content?.let { iso ->
+                            runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull()
+                        }
+                    } ?: System.currentTimeMillis()
 
                 val targetId = serverIdToClientId[msgId] ?: msgId
                 val resolved = db.resolveLocalMessageTarget(targetId)
@@ -924,15 +930,15 @@ class ChatEngine(
                             (receipts[it]?.rank ?: 0) >= MessageStatus.DELIVERED.rank
                         }
                         when {
-                            allRead -> db.updateMessageStatus(localMsgId, MessageStatus.READ)
-                            allDelivered -> db.updateMessageStatus(localMsgId, MessageStatus.DELIVERED)
+                            allRead -> db.updateMessageStatus(localMsgId, MessageStatus.READ, receiptTsMs)
+                            allDelivered -> db.updateMessageStatus(localMsgId, MessageStatus.DELIVERED, receiptTsMs)
                             else -> Unit // stay single-tick SENT until every member receives it
                         }
                     } else {
-                        db.updateMessageStatus(localMsgId, status)
+                        db.updateMessageStatus(localMsgId, status, receiptTsMs)
                     }
                 } else {
-                    db.updateMessageStatus(localMsgId, status)
+                    db.updateMessageStatus(localMsgId, status, receiptTsMs)
                 }
             }
 

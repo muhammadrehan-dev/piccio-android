@@ -67,15 +67,15 @@ fun StarredMessagesScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .height(50.dp)
+                    .padding(horizontal = 6.dp),
             ) {
                 Row(
                     modifier = Modifier
+                        .align(Alignment.CenterStart)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable(onClick = onBack)
                         .padding(horizontal = 4.dp, vertical = 6.dp),
@@ -84,20 +84,18 @@ fun StarredMessagesScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                         contentDescription = "Back",
-                        tint = PiccioColors.IosBlue,
-                        modifier = Modifier.size(30.dp),
+                        tint = Color(0xFFECEFF4),
+                        modifier = Modifier.size(26.dp),
                     )
-                    Text("Settings", color = PiccioColors.IosBlue, fontSize = 16.sp)
+                    Text("Profile", color = Color(0xFFECEFF4), fontSize = 15.sp)
                 }
-                Spacer(Modifier.weight(1f))
                 Text(
                     text = "Starred Messages",
-                    color = Color.White,
-                    fontSize = 17.sp,
+                    color = Color(0xFFECEFF4),
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.Center),
                 )
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.width(76.dp))
             }
 
             if (starred.isEmpty()) {

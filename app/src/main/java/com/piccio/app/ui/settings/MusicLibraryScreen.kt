@@ -26,7 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -73,10 +73,10 @@ import com.piccio.app.ui.theme.GlassAmbientBackground
 import com.piccio.app.ui.theme.PiccioColors
 import kotlinx.coroutines.launch
 
-private val LibCardBg = Color(0xFF14171D)
-private val LibElevated = Color(0xFF1A1F29)
-private val LibAccent = PiccioColors.IosBlue
-private val LibCyan = Color(0xFF7CEEFF)
+private val LibCardBg = Color(0xFF14161B)
+private val LibElevated = Color(0xFF1E222B)
+private val LibAccent = Color(0xFFECEFF4)
+private val LibCyan = Color(0xFF5EEAD4)
 private val LibMuted = Color(0xFF8E95A3)
 
 /**
@@ -148,55 +148,67 @@ fun MusicLibraryScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            // Top Bar
-            Row(
+            // Minimal iOS Top Bar
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .height(50.dp)
+                    .padding(horizontal = 6.dp),
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White)
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Music Library & Taste",
-                        color = Color.White,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onBack)
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        contentDescription = "Back",
+                        tint = Color(0xFFECEFF4),
+                        modifier = Modifier.size(26.dp),
                     )
-                    Text(
-                        text = "Synced across your phones & Piccio Web",
-                        color = LibMuted,
-                        fontSize = 12.sp,
-                    )
+                    Text("Profile", color = Color(0xFFECEFF4), fontSize = 15.sp)
                 }
+                Text(
+                    text = "Music Library",
+                    color = Color(0xFFECEFF4),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.Center),
+                )
                 IconButton(
                     onClick = { scope.launch { container.musicRepo.syncAll() } },
                     enabled = !isSyncing,
+                    modifier = Modifier.align(Alignment.CenterEnd),
                 ) {
                     if (isSyncing) {
                         CircularProgressIndicator(
-                            color = LibAccent,
+                            color = Color(0xFFD6DBE4),
                             strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                     } else {
-                        Icon(Icons.Rounded.Refresh, "Sync Library", tint = LibAccent)
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = "Sync Library",
+                            tint = Color(0xFFD6DBE4),
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
             }
 
-            // 4-Segment Control: History | Liked | Offline | Taste
+            // Minimal Monochrome 4-Segment Control: History | Liked | Offline | Taste
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(11.dp))
                     .background(LibCardBg)
-                    .border(0.7.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 val tabs = listOf(
                     "History" to history.size,
@@ -209,15 +221,15 @@ fun MusicLibraryScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) LibAccent.copy(alpha = 0.25f) else Color.Transparent)
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) Color(0xFF282C36) else Color.Transparent)
                             .clickable { selectedTab = idx },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = if (idx < 3 && count > 0) "$label ($count)" else label,
-                            color = if (active) Color.White else LibMuted,
+                            color = if (active) Color(0xFFECEFF4) else LibMuted,
                             fontSize = 11.5.sp,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
@@ -258,18 +270,16 @@ fun MusicLibraryScreen(
                                         fontWeight = FontWeight.SemiBold,
                                         letterSpacing = 0.7.sp,
                                     )
-                                    Row(
+                                    Text(
+                                        text = "Clear All",
+                                        color = PiccioColors.Danger,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(PiccioColors.Danger.copy(alpha = 0.14f))
+                                            .clip(RoundedCornerShape(8.dp))
                                             .clickable { confirmClearHistory = true }
-                                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Icon(Icons.Rounded.DeleteSweep, null, tint = PiccioColors.Danger, modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Clear All", color = PiccioColors.Danger, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    }
+                                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    )
                                 }
                             }
                             items(history, key = { it.id.ifBlank { "${it.trackId}_${it.playedAt}" } }) { item ->
@@ -337,14 +347,14 @@ fun MusicLibraryScreen(
                                     Row(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(14.dp))
-                                            .background(LibAccent)
+                                            .background(Color(0xFF282C36))
                                             .clickable { playTrackList(likedTracks.first(), likedTracks, source = "music_tab") }
                                             .padding(horizontal = 12.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Rounded.PlayArrow, null, tint = Color(0xFFECEFF4), modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Play All", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Play All", color = Color(0xFFECEFF4), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -394,9 +404,8 @@ fun MusicLibraryScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(16.dp))
+                                        .clip(RoundedCornerShape(14.dp))
                                         .background(LibCardBg)
-                                        .border(0.7.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
                                         .padding(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -446,14 +455,14 @@ fun MusicLibraryScreen(
                                         Row(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(14.dp))
-                                                .background(LibAccent)
+                                                .background(Color(0xFF282C36))
                                                 .clickable { playTrackList(localTracks.first(), localTracks, source = "offline") }
                                                 .padding(horizontal = 12.dp, vertical = 5.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Rounded.PlayArrow, null, tint = Color(0xFFECEFF4), modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(3.dp))
-                                            Text("Play Offline", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("Play Offline", color = Color(0xFFECEFF4), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
@@ -496,9 +505,8 @@ fun MusicLibraryScreen(
                                         )
                                         Row(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(LibAccent.copy(alpha = 0.22f))
-                                                .border(0.7.dp, LibAccent, RoundedCornerShape(14.dp))
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(Color(0xFF282C36))
                                                 .clickable(enabled = !bulkDownloading) {
                                                     scope.launch {
                                                         bulkDownloading = true
@@ -561,41 +569,40 @@ fun MusicLibraryScreen(
                             .padding(horizontal = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        // Edit Taste Action Card
+                        // Edit Taste Action Card (Minimal borderless iOS)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(LibAccent.copy(alpha = 0.16f))
-                                .border(0.9.dp, LibAccent.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(LibCardBg)
                                 .clickable { showEditTaste = true }
-                                .padding(16.dp),
+                                .padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(LibAccent),
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(LibElevated),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Rounded.Tune, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                                Icon(Icons.Rounded.Tune, null, tint = Color(0xFFECEFF4), modifier = Modifier.size(19.dp))
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Edit Music Taste",
-                                    color = Color.White,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFECEFF4),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    text = "Update languages, genres & favorite artists",
-                                    color = Color.White.copy(alpha = 0.72f),
-                                    fontSize = 12.5.sp,
+                                    text = "Languages, genres & favorite artists",
+                                    color = LibMuted,
+                                    fontSize = 12.sp,
                                 )
                             }
-                            Icon(Icons.Rounded.AutoAwesome, null, tint = LibCyan, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.AutoAwesome, null, tint = LibMuted, modifier = Modifier.size(18.dp))
                         }
 
                         // Languages
@@ -644,14 +651,13 @@ fun MusicLibraryScreen(
                                     topLearned.forEach { a ->
                                         Box(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(14.dp))
+                                                .clip(RoundedCornerShape(12.dp))
                                                 .background(LibElevated)
-                                                .border(0.7.dp, LibAccent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                                                 .padding(horizontal = 11.dp, vertical = 6.dp),
                                         ) {
                                             Text(
                                                 text = a.name,
-                                                color = LibCyan,
+                                                color = Color(0xFFECEFF4),
                                                 fontSize = 12.5.sp,
                                                 fontWeight = FontWeight.Medium,
                                             )
@@ -798,12 +804,11 @@ private fun TasteSummaryCard(
                 items.forEach { label ->
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(LibElevated)
-                            .border(0.7.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
                             .padding(horizontal = 11.dp, vertical = 6.dp),
                     ) {
-                        Text(label, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        Text(label, color = Color(0xFFECEFF4), fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -827,13 +832,8 @@ private fun LibraryTrackItemRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (isCurrent) LibAccent.copy(alpha = 0.16f) else LibCardBg)
-            .border(
-                width = 0.7.dp,
-                color = if (isCurrent) LibAccent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.06f),
-                shape = RoundedCornerShape(14.dp),
-            )
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (isCurrent) Color(0xFF1D232E) else LibCardBg)
             .clickable(onClick = onPlay)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -214,6 +214,8 @@ data class ChatMessage(
     val isForwarded: Boolean = false,
     val isPinned: Boolean = false,
     val isStarred: Boolean = false,
+    val deliveredAtMs: Long? = null,
+    val readAtMs: Long? = null,
 ) {
     val previewText: String
         get() = when {

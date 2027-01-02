@@ -95,15 +95,15 @@ fun PrivacySettingsScreen(
                 .navigationBarsPadding(),
         ) {
             // Minimal iOS Top Navigation Bar
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .height(50.dp)
+                    .padding(horizontal = 6.dp),
             ) {
                 Row(
                     modifier = Modifier
+                        .align(Alignment.CenterStart)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable(onClick = onBack)
                         .padding(horizontal = 4.dp, vertical = 6.dp),
@@ -112,27 +112,27 @@ fun PrivacySettingsScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                         contentDescription = "Back",
-                        tint = PiccioColors.IosBlue,
-                        modifier = Modifier.size(30.dp),
+                        tint = Color(0xFFECEFF4),
+                        modifier = Modifier.size(26.dp),
                     )
-                    Text("Settings", color = PiccioColors.IosBlue, fontSize = 16.sp)
+                    Text("Profile", color = Color(0xFFECEFF4), fontSize = 15.sp)
                 }
-                Spacer(Modifier.weight(1f))
                 Text(
                     text = "Privacy",
-                    color = Color.White,
-                    fontSize = 17.sp,
+                    color = Color(0xFFECEFF4),
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.Center),
                 )
-                Spacer(Modifier.weight(1f))
-                Box(modifier = Modifier.width(74.dp), contentAlignment = Alignment.CenterEnd) {
-                    if (loading || savingPolicy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = PiccioColors.IosBlue,
-                            strokeWidth = 2.dp,
-                        )
-                    }
+                if (loading || savingPolicy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 10.dp)
+                            .size(16.dp),
+                        color = Color(0xFFD6DBE4),
+                        strokeWidth = 2.dp,
+                    )
                 }
             }
 
@@ -140,36 +140,37 @@ fun PrivacySettingsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 // 1. Who can message & call me
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .glassSurface(shape = RoundedCornerShape(18.dp))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF14161B))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(11.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Outlined.ChatBubbleOutline,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(20.dp),
+                            tint = PiccioColors.SoftActionIcon,
+                            modifier = Modifier.size(19.dp),
                         )
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(
                                 text = "Messages & Calls",
-                                color = Color.White,
-                                fontSize = 16.sp,
+                                color = Color(0xFFECEFF4),
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
                                 text = "Who can send you 1:1 messages and call you",
                                 color = PiccioColors.DarkTextSecondary,
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                             )
                         }
                     }
@@ -190,29 +191,30 @@ fun PrivacySettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .glassSurface(shape = RoundedCornerShape(18.dp))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF14161B))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(11.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Outlined.GroupAdd,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(20.dp),
+                            tint = PiccioColors.SoftActionIcon,
+                            modifier = Modifier.size(19.dp),
                         )
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(
                                 text = "Groups",
-                                color = Color.White,
-                                fontSize = 16.sp,
+                                color = Color(0xFFECEFF4),
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
                                 text = "Who can add you to group chats",
                                 color = PiccioColors.DarkTextSecondary,
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                             )
                         }
                     }
@@ -237,35 +239,36 @@ fun PrivacySettingsScreen(
                 Text(
                     text = "BLOCKED CONTACTS (${blockedUsers.size})",
                     color = PiccioColors.DarkTextSecondary,
-                    fontSize = 12.sp,
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.6.sp,
-                    modifier = Modifier.padding(start = 6.dp, top = 4.dp),
+                    modifier = Modifier.padding(start = 6.dp, top = 2.dp),
                 )
 
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .glassSurface(shape = RoundedCornerShape(18.dp)),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF14161B)),
                 ) {
                     if (blockedUsers.isEmpty()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 18.dp),
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Block,
                                 contentDescription = null,
                                 tint = PiccioColors.DarkTextSecondary,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(18.dp),
                             )
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(10.dp))
                             Text(
                                 text = "No blocked contacts",
                                 color = PiccioColors.DarkTextSecondary,
-                                fontSize = 14.5.sp,
+                                fontSize = 14.sp,
                             )
                         }
                     } else {
@@ -273,21 +276,21 @@ fun PrivacySettingsScreen(
                             if (idx > 0) {
                                 HorizontalDivider(
                                     thickness = 0.5.dp,
-                                    color = Color.White.copy(alpha = 0.08f),
-                                    modifier = Modifier.padding(start = 66.dp),
+                                    color = Color.White.copy(alpha = 0.06f),
+                                    modifier = Modifier.padding(start = 62.dp),
                                 )
                             }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(42.dp)
+                                        .size(38.dp)
                                         .clip(CircleShape)
-                                        .background(PiccioColors.GlassAvatarNeutral),
+                                        .background(Color(0xFF22252C)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (!blocked.avatarUrl.isNullOrBlank()) {
@@ -300,18 +303,18 @@ fun PrivacySettingsScreen(
                                     } else {
                                         Text(
                                             text = blocked.bestName.firstOrNull()?.uppercase() ?: "?",
-                                            color = Color.White,
+                                            color = Color(0xFFECEFF4),
                                             fontWeight = FontWeight.SemiBold,
-                                            fontSize = 16.sp,
+                                            fontSize = 14.sp,
                                         )
                                     }
                                 }
-                                Spacer(Modifier.width(12.dp))
+                                Spacer(Modifier.width(11.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = blocked.bestName,
-                                        color = Color.White,
-                                        fontSize = 15.5.sp,
+                                        color = Color(0xFFECEFF4),
+                                        fontSize = 14.5.sp,
                                         fontWeight = FontWeight.Medium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -320,7 +323,7 @@ fun PrivacySettingsScreen(
                                         Text(
                                             text = "@${blocked.username}",
                                             color = PiccioColors.DarkTextSecondary,
-                                            fontSize = 13.sp,
+                                            fontSize = 12.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -329,9 +332,8 @@ fun PrivacySettingsScreen(
                                 val isWorking = unblockingId == blocked.userId
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(PiccioColors.IosBlue.copy(alpha = 0.16f))
-                                        .border(0.7.dp, PiccioColors.IosBlue.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF242832))
                                         .clickable(enabled = !isWorking) {
                                             scope.launch {
                                                 unblockingId = blocked.userId
@@ -341,13 +343,13 @@ fun PrivacySettingsScreen(
                                                 unblockingId = null
                                             }
                                         }
-                                        .padding(horizontal = 13.dp, vertical = 6.dp),
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
                                 ) {
                                     Text(
                                         text = if (isWorking) "..." else "Unblock",
-                                        color = PiccioColors.IosBlue,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFECEFF4),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
                                     )
                                 }
                             }
@@ -377,26 +379,26 @@ private fun PolicySegmentedRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.06f))
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF0C0E13))
             .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         options.forEach { (value, label) ->
             val selected = value.equals(selectedValue, ignoreCase = true)
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(if (selected) PiccioColors.IosBlue else Color.Transparent)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (selected) Color(0xFF282C36) else Color.Transparent)
                     .clickable(enabled = enabled) { onSelect(value) }
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label,
-                    color = if (selected) Color.White else PiccioColors.DarkTextSecondary,
-                    fontSize = 13.5.sp,
+                    color = if (selected) Color(0xFFECEFF4) else PiccioColors.DarkTextSecondary,
+                    fontSize = 13.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,
                 )

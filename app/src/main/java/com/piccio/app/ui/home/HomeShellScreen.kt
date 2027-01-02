@@ -87,6 +87,8 @@ private const val KEY_CALLS_SEEN_AT_MS = "calls_seen_at_ms"
 @Composable
 fun HomeShellScreen(
     container: AppContainer,
+    selectedTab: Int = 0,
+    onSelectTab: (Int) -> Unit = {},
     openMusicTrigger: Int = 0,
     onOpenConversation: (ConversationSummary) -> Unit,
     onMessageUser: (PublicUser) -> Unit,
@@ -105,7 +107,6 @@ fun HomeShellScreen(
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE) }
 
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var lastCallsViewedAtMs by remember {
         mutableLongStateOf(prefs.getLong(KEY_CALLS_SEEN_AT_MS, 0L))
     }
@@ -119,7 +120,7 @@ fun HomeShellScreen(
 
     LaunchedEffect(openMusicTrigger) {
         if (openMusicTrigger > 0) {
-            selectedTab = 1
+            onSelectTab(1)
             if (jamState.active && jamState.track != null) {
                 showFullMusicPlayer = true
             }
@@ -167,7 +168,7 @@ fun HomeShellScreen(
                     onOpenConversation = onOpenConversation,
                     onOpenUserSearch = onOpenUserSearch,
                     onOpenCreateGroup = onOpenCreateGroup,
-                    onOpenFriends = { selectedTab = 3 },
+                    onOpenFriends = { onSelectTab(3) },
                     onOpenLinkedDevices = onOpenLinkedDevices,
                     onOpenSafetyNumbers = { onOpenSafetyNumbers(null) },
                 )
@@ -296,7 +297,7 @@ fun HomeShellScreen(
                         icon = if (selectedTab == 0) Icons.Rounded.ChatBubble else Icons.Outlined.ChatBubbleOutline,
                         selected = selectedTab == 0,
                         badgeCount = totalUnreadChats,
-                        onClick = { selectedTab = 0 },
+                        onClick = { onSelectTab(0) },
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
@@ -307,7 +308,7 @@ fun HomeShellScreen(
                         selected = selectedTab == 1,
                         badgeCount = 0,
                         showActiveDot = jamState.active && jamState.isPlaying,
-                        onClick = { selectedTab = 1 },
+                        onClick = { onSelectTab(1) },
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
@@ -317,7 +318,7 @@ fun HomeShellScreen(
                         icon = if (selectedTab == 2) Icons.Rounded.Call else Icons.Outlined.Call,
                         selected = selectedTab == 2,
                         badgeCount = unseenMissedCalls,
-                        onClick = { selectedTab = 2 },
+                        onClick = { onSelectTab(2) },
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
@@ -327,7 +328,7 @@ fun HomeShellScreen(
                         icon = if (selectedTab == 3) Icons.Rounded.PersonAdd else Icons.Outlined.PersonAdd,
                         selected = selectedTab == 3,
                         badgeCount = incomingRequests.size,
-                        onClick = { selectedTab = 3 },
+                        onClick = { onSelectTab(3) },
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
@@ -337,7 +338,7 @@ fun HomeShellScreen(
                         icon = if (selectedTab == 4) Icons.Rounded.Person else Icons.Outlined.Person,
                         selected = selectedTab == 4,
                         badgeCount = 0,
-                        onClick = { selectedTab = 4 },
+                        onClick = { onSelectTab(4) },
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
