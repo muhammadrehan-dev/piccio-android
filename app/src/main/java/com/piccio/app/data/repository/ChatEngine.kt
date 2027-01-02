@@ -144,6 +144,7 @@ class ChatEngine(
 
     private val pendingSends = ConcurrentHashMap<String, PendingSend>()
     private val serverIdToClientId = ConcurrentHashMap<String, String>()
+    private val groupMemberReceipts = ConcurrentHashMap<String, ConcurrentHashMap<String, MessageStatus>>()
     private val deliverMutex = Mutex()
     private val sendMutex = Mutex()
 
@@ -169,6 +170,9 @@ class ChatEngine(
                 if (st == WsConnectionState.CONNECTED) {
                     resubscribeKnownContactsPresence()
                     resendPendingOnReconnect()
+                    activeConversationId?.let { activeId ->
+                        runCatching { markConversationRead(activeId) }
+                    }
                 }
             }
         }
@@ -179,6 +183,7 @@ class ChatEngine(
         _typingMap.value = emptyMap()
         _chatRestrictions.value = emptyMap()
         serverIdToClientId.clear()
+        groupMemberReceipts.clear()
         lastSubscribedPresence = emptySet()
         lastPresenceSubAtMs = 0L
         activeConversationId = null
@@ -882,10 +887,53 @@ class ChatEngine(
 
             "message.status" -> {
                 val msgId = frame["message_id"]?.jsonPrimitive?.content ?: return
-                val statusStr = frame["status"]?.jsonPrimitive?.content ?: return
-                val status = if (statusStr == "read") MessageStatus.READ else MessageStatus.DELIVERED
+                val statusStr = frame["status"]?.jsonPrimitive?.content?.lowercase() ?: return
+                val receiptUserId = frame["user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+                val receiptGroupId = frame["group_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+
+                // Never let our own companion device (e.g. Piccio Web) mark our sent bubble Delivered/Read!
+                if (!receiptUserId.isNullOrBlank() && receiptUserId == currentUserId) return
+
+                val status = when (statusStr) {
+                    "read" -> MessageStatus.READ
+                    "delivered" -> MessageStatus.DELIVERED
+                    "sent" -> MessageStatus.SENT
+                    else -> return
+                }
+
                 val targetId = serverIdToClientId[msgId] ?: msgId
-                db.updateMessageStatus(targetId, status)
+                val resolved = db.resolveLocalMessageTarget(targetId)
+                val localMsgId = resolved?.first ?: targetId
+                val effectiveGroupId = receiptGroupId?.takeIf { it.isNotBlank() } ?: resolved?.second
+
+                if (!effectiveGroupId.isNullOrBlank() && !receiptUserId.isNullOrBlank()) {
+                    // WhatsApp-style Group Receipt Rule:
+                    // Only show double-tick DELIVERED once ALL other members received it,
+                    // and only show teal READ once ALL other members read it.
+                    val receipts = groupMemberReceipts.getOrPut(localMsgId) { ConcurrentHashMap() }
+                    val prev = receipts[receiptUserId]
+                    if (prev == null || status.rank > prev.rank) {
+                        receipts[receiptUserId] = status
+                    }
+                    val otherMembers = db.getGroupMembers(effectiveGroupId)
+                        .map { it.userId }
+                        .filter { it.isNotBlank() && it != currentUserId }
+                    if (otherMembers.isNotEmpty()) {
+                        val allRead = otherMembers.all { receipts[it] == MessageStatus.READ }
+                        val allDelivered = otherMembers.all {
+                            (receipts[it]?.rank ?: 0) >= MessageStatus.DELIVERED.rank
+                        }
+                        when {
+                            allRead -> db.updateMessageStatus(localMsgId, MessageStatus.READ)
+                            allDelivered -> db.updateMessageStatus(localMsgId, MessageStatus.DELIVERED)
+                            else -> Unit // stay single-tick SENT until every member receives it
+                        }
+                    } else {
+                        db.updateMessageStatus(localMsgId, status)
+                    }
+                } else {
+                    db.updateMessageStatus(localMsgId, status)
+                }
             }
 
             "presence" -> {
@@ -1240,8 +1288,14 @@ class ChatEngine(
 
     suspend fun markConversationRead(conversationId: String) {
         val unread = db.getUnreadIncomingMessages(conversationId)
-        db.markConversationReadLocally(conversationId)
-        if (unread.isEmpty()) return
+        if (unread.isEmpty()) {
+            db.clearConversationUnreadCount(conversationId)
+            return
+        }
+        // Clear badge immediately for crisp UI, but only mark messages READ locally once WS is connected
+        // and message.read is actually sent so read receipts are never dropped on wake/reconnect.
+        db.clearConversationUnreadCount(conversationId)
+        if (!ws.isConnected) return
 
         val bySender = unread.groupBy { it.senderUserId }
         val groupId = unread.firstOrNull()?.groupId
@@ -1257,6 +1311,9 @@ class ChatEngine(
                     if (groupId != null) put("group_id", groupId) else put("group_id", JsonNull)
                 }.toString(),
             )
+        }
+        if (ws.isConnected) {
+            db.markConversationReadLocally(conversationId)
         }
     }
 

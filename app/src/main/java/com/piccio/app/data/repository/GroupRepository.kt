@@ -225,7 +225,21 @@ class GroupRepository(
         for (msgId in candidates) {
             try {
                 val raw = apiClient.getString("/groups/$groupId/messages/$msgId/info")
-                return PiccioJson.decodeFromString(GroupMessageInfo.serializer(), raw)
+                val info = PiccioJson.decodeFromString(GroupMessageInfo.serializer(), raw)
+                // Reconcile local bubble tick with authoritative server receipt counts
+                val totalRecipients = info.readBy.size + info.deliveredTo.size + info.pending.size
+                if (totalRecipients > 0) {
+                    val authoritativeStatus = when {
+                        info.pending.isEmpty() && info.deliveredTo.isEmpty() && info.readBy.isNotEmpty() ->
+                            com.piccio.app.data.model.MessageStatus.READ
+                        info.pending.isEmpty() ->
+                            com.piccio.app.data.model.MessageStatus.DELIVERED
+                        else ->
+                            com.piccio.app.data.model.MessageStatus.SENT
+                    }
+                    runCatching { db.setAuthoritativeMessageStatus(localMessageId, authoritativeStatus) }
+                }
+                return info
             } catch (e: Exception) {
                 lastErr = e
             }

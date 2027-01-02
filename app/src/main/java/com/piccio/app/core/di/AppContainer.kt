@@ -100,7 +100,7 @@ class AppContainer(private val appContext: Context) {
         JamEngine(appContext, wsClient, musicService, musicRepo)
     }
     val gameEngine: GameEngine by lazy {
-        GameEngine(appContext, apiClient, wsClient, audioController)
+        GameEngine(appContext, apiClient, wsClient, audioController, vault)
     }
 
     private val _authState = MutableStateFlow(AuthUiState())

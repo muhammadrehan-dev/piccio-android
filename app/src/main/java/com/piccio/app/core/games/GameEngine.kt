@@ -6,6 +6,7 @@ import com.piccio.app.core.config.AppConfig
 import com.piccio.app.core.network.ApiClient
 import com.piccio.app.core.network.WebSocketClient
 import com.piccio.app.core.notifications.CallAudioController
+import com.piccio.app.core.storage.KeystoreVault
 import com.piccio.app.data.model.ChatMessage
 import com.piccio.app.data.model.GroupCallToken
 import com.piccio.app.data.model.PiccioJson
@@ -133,6 +134,7 @@ class GameEngine(
     private val api: ApiClient,
     private val ws: WebSocketClient,
     private val audioController: CallAudioController,
+    private val vault: KeystoreVault,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var wsJob: Job? = null
@@ -560,9 +562,17 @@ class GameEngine(
 
     private fun handleChessState(frame: JsonObject) {
         val groupId = frame["group_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
-        val peerUserId = frame["peer_user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
-        val convId = convIdFor(peerUserId, groupId) ?: return
+        val rawPeerId = frame["peer_user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
         val g = frame["game"]?.takeIf { it is JsonObject }?.jsonObject ?: return
+        val whiteId = g["white_user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+        val blackId = g["black_user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+        val myId = vault.currentUser?.id
+        val resolvedPeerId = when {
+            !groupId.isNullOrBlank() -> null
+            !rawPeerId.isNullOrBlank() && rawPeerId != myId -> rawPeerId
+            else -> listOfNotNull(whiteId, blackId).firstOrNull { it != myId } ?: rawPeerId
+        }
+        val convId = convIdFor(resolvedPeerId, groupId) ?: return
 
         val statusVal = g["status"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: "waiting"
         if (statusVal == "closed" || statusVal == "cancelled") {
@@ -572,8 +582,8 @@ class GameEngine(
 
         val state = ChessRoomState(
             conversationId = convId,
-            whiteUserId = g["white_user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content,
-            blackUserId = g["black_user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content,
+            whiteUserId = whiteId,
+            blackUserId = blackId,
             invitedUserId = g["invited_user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content,
             fen = g["fen"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
                 ?: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
@@ -588,9 +598,7 @@ class GameEngine(
 
     private fun handleLudoState(frame: JsonObject) {
         val groupId = frame["group_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
-        val peerUserId = frame["peer_user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
-        val convId = convIdFor(peerUserId, groupId) ?: return
-        val turnUserId = frame["turn_user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+        val rawPeerId = frame["peer_user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
         val g = frame["game"]?.takeIf { it is JsonObject }?.jsonObject ?: return
 
         val players = (g["players"] as? JsonArray)?.let {
@@ -598,11 +606,26 @@ class GameEngine(
                 .getOrDefault(emptyList())
         } ?: emptyList()
 
+        // In 1:1 DM broadcasts (especially server timer expirations), ensure peer_user_id resolves to the OTHER player
+        val myId = vault.currentUser?.id
+        val resolvedPeerId = when {
+            !groupId.isNullOrBlank() -> null
+            !rawPeerId.isNullOrBlank() && rawPeerId != myId -> rawPeerId
+            else -> players.firstOrNull { it.userId.isNotBlank() && it.userId != myId }?.userId ?: rawPeerId
+        }
+        val convId = convIdFor(resolvedPeerId, groupId) ?: return
+
         val phaseVal = g["phase"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: "waiting"
         if (players.isEmpty() || phaseVal == "closed") {
             _ludoGames.value = _ludoGames.value - convId
             return
         }
+
+        val turnIndexFallback = g["turn_index"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.intOrNull
+            ?.let { idx -> players.getOrNull(idx)?.userId }
+        val turnUserId = frame["turn_user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+            ?: g["turn_user_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+            ?: turnIndexFallback
 
         val state = LudoRoomState(
             conversationId = convId,

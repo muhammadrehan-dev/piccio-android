@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Groups
@@ -84,6 +85,7 @@ import com.piccio.app.data.model.ConversationSummary
 import com.piccio.app.data.model.GroupMessageInfo
 import com.piccio.app.data.model.GroupMessageReceiptMember
 import com.piccio.app.data.model.MessageKind
+import com.piccio.app.data.model.MessageStatus
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.util.Date
@@ -955,56 +957,42 @@ fun GroupMessageInfoSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
+                .padding(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "Message Info",
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(32.dp),
+            Text(
+                text = "Message Info",
+                color = Color(0xFFECEFF4),
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+
+            // Sleek compact right-aligned outgoing message preview (no bright border)
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF153844))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.End,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close",
-                        tint = ActionMuted,
-                        modifier = Modifier.size(20.dp),
+                    Text(
+                        text = message.previewText.ifBlank { "Message" },
+                        color = Color(0xFFECEFF4),
+                        fontSize = 14.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = formatReceiptTimestamp(message.createdAtMs),
+                        color = Color(0x94DCE8EE),
+                        fontSize = 10.5.sp,
                     )
                 }
-            }
-
-            // Compact message preview card
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 14.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF0A7D8F).copy(alpha = 0.35f))
-                    .border(0.7.dp, Color(0xFF7CEEFF).copy(alpha = 0.25f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 13.dp, vertical = 10.dp),
-            ) {
-                Text(
-                    text = message.previewText.ifBlank { "Message" },
-                    color = Color.White,
-                    fontSize = 14.5.sp,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = formatReceiptTimestamp(message.createdAtMs),
-                    color = Color(0xFFB3E8EF),
-                    fontSize = 11.5.sp,
-                )
             }
 
             when {
@@ -1012,13 +1000,13 @@ fun GroupMessageInfoSheet(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(140.dp),
+                            .height(100.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         CircularProgressIndicator(
-                            color = ActionIosBlue,
+                            color = Color(0xFFD6DBE4),
                             strokeWidth = 2.dp,
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }
@@ -1028,14 +1016,14 @@ fun GroupMessageInfoSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(ActionCardBg)
-                            .padding(20.dp),
+                            .background(Color(0xFF1A1D24))
+                            .padding(16.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = errorMsg!!,
                             color = ActionMuted,
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
                         )
                     }
                 }
@@ -1045,45 +1033,50 @@ fun GroupMessageInfoSheet(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 420.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                            .heightIn(max = 380.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF1A1D24)),
                     ) {
                         item(key = "sec_read") {
-                            ReceiptSectionCard(
+                            MinimalReceiptSection(
                                 title = "Read by",
                                 count = data.readBy.size,
                                 icon = Icons.Rounded.DoneAll,
-                                iconTint = Color(0xFF7CEEFF),
-                                emptyLabel = "No one has read this message yet",
+                                iconTint = Color(0xFF5EEAD4),
+                                emptyLabel = "None yet",
                                 members = data.readBy,
                                 timestampSelector = { m -> formatIsoReceiptTime(m.readAt) },
                             )
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = Color.White.copy(alpha = 0.07f),
+                            )
                         }
                         item(key = "sec_delivered") {
-                            ReceiptSectionCard(
+                            MinimalReceiptSection(
                                 title = "Delivered to",
                                 count = data.deliveredTo.size,
                                 icon = Icons.Rounded.DoneAll,
                                 iconTint = ActionMuted,
-                                emptyLabel = if (data.readBy.isNotEmpty() && data.pending.isEmpty()) {
-                                    "Everyone has already read this message"
-                                } else {
-                                    "No pending reads"
-                                },
+                                emptyLabel = if (data.readBy.isNotEmpty() && data.pending.isEmpty()) "All read" else "None yet",
                                 members = data.deliveredTo,
                                 timestampSelector = { m -> formatIsoReceiptTime(m.deliveredAt) },
                             )
                         }
                         if (data.pending.isNotEmpty()) {
                             item(key = "sec_pending") {
-                                ReceiptSectionCard(
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = Color.White.copy(alpha = 0.07f),
+                                )
+                                MinimalReceiptSection(
                                     title = "Pending",
                                     count = data.pending.size,
                                     icon = Icons.Rounded.AccessTime,
                                     iconTint = ActionMuted,
                                     emptyLabel = "",
                                     members = data.pending,
-                                    timestampSelector = { "Not delivered yet" },
+                                    timestampSelector = { "Pending" },
                                 )
                             }
                         }
@@ -1094,8 +1087,156 @@ fun GroupMessageInfoSheet(
     }
 }
 
+/**
+ * Minimal iOS-style Message Info sheet for 1:1 Direct Messages (opened via swipe-left or Info action).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReceiptSectionCard(
+fun DmMessageInfoSheet(
+    message: ChatMessage,
+    onDismiss: () -> Unit,
+) {
+    val isRead = message.status == MessageStatus.READ
+    val isDelivered = message.status == MessageStatus.DELIVERED || isRead
+    val isSent = message.status.rank >= MessageStatus.SENT.rank
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFA14161B),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 8.dp)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.22f)),
+            )
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Message Info",
+                color = Color(0xFFECEFF4),
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF153844))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    Text(
+                        text = message.previewText.ifBlank { "Message" },
+                        color = Color(0xFFECEFF4),
+                        fontSize = 14.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = formatReceiptTimestamp(message.createdAtMs),
+                        color = Color(0x94DCE8EE),
+                        fontSize = 10.5.sp,
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF1A1D24)),
+            ) {
+                DmReceiptStatusRow(
+                    icon = Icons.Rounded.DoneAll,
+                    iconTint = if (isRead) Color(0xFF5EEAD4) else ActionMuted.copy(alpha = 0.5f),
+                    label = "Read",
+                    value = if (isRead) "Read" else "—",
+                )
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = Color.White.copy(alpha = 0.06f),
+                    modifier = Modifier.padding(start = 42.dp),
+                )
+                DmReceiptStatusRow(
+                    icon = Icons.Rounded.DoneAll,
+                    iconTint = if (isDelivered) Color(0xFFD6DBE4) else ActionMuted.copy(alpha = 0.5f),
+                    label = "Delivered",
+                    value = if (isDelivered) "Delivered" else "—",
+                )
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = Color.White.copy(alpha = 0.06f),
+                    modifier = Modifier.padding(start = 42.dp),
+                )
+                DmReceiptStatusRow(
+                    icon = Icons.Rounded.Done,
+                    iconTint = if (isSent) Color(0xFFD6DBE4) else ActionMuted,
+                    label = "Sent",
+                    value = if (isSent) formatReceiptTimestamp(message.createdAtMs) else "Pending",
+                )
+                if (message.isEdited && message.editedAtMs != null) {
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = Color.White.copy(alpha = 0.06f),
+                        modifier = Modifier.padding(start = 42.dp),
+                    )
+                    DmReceiptStatusRow(
+                        icon = Icons.Rounded.Edit,
+                        iconTint = ActionMuted,
+                        label = "Edited",
+                        value = formatReceiptTimestamp(message.editedAtMs),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DmReceiptStatusRow(
+    icon: ImageVector,
+    iconTint: Color,
+    label: String,
+    value: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = label,
+            color = Color(0xFFECEFF4),
+            fontSize = 14.sp,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = value,
+            color = ActionMuted,
+            fontSize = 12.5.sp,
+        )
+    }
+}
+
+@Composable
+private fun MinimalReceiptSection(
     title: String,
     count: Int,
     icon: ImageVector,
@@ -1107,72 +1248,56 @@ private fun ReceiptSectionCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(ActionCardBg)
-            .border(0.7.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
-            .padding(vertical = 10.dp),
+            .padding(vertical = 8.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 4.dp),
+                .padding(horizontal = 14.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(15.dp),
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = title,
-                color = Color.White,
-                fontSize = 14.sp,
+                color = Color(0xFFECEFF4),
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = count.toString(),
+                text = if (members.isEmpty() && emptyLabel.isNotEmpty()) emptyLabel else count.toString(),
                 color = ActionMuted,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
             )
         }
 
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = Color.White.copy(alpha = 0.08f),
-            modifier = Modifier.padding(top = 6.dp),
-        )
-
-        if (members.isEmpty()) {
-            Text(
-                text = emptyLabel,
-                color = ActionMuted,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            )
-        } else {
+        if (members.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
             members.forEachIndexed { idx, member ->
                 if (idx > 0) {
                     HorizontalDivider(
                         thickness = 0.5.dp,
-                        color = Color.White.copy(alpha = 0.06f),
-                        modifier = Modifier.padding(start = 62.dp),
+                        color = Color.White.copy(alpha = 0.05f),
+                        modifier = Modifier.padding(start = 54.dp),
                     )
                 }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF282E3A)),
+                            .background(Color(0xFF262A34)),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (!member.avatarUrl.isNullOrBlank()) {
@@ -1185,18 +1310,18 @@ private fun ReceiptSectionCard(
                         } else {
                             Text(
                                 text = member.bestName.firstOrNull()?.uppercase() ?: "?",
-                                color = Color.White,
-                                fontSize = 14.sp,
+                                color = Color(0xFFECEFF4),
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = member.bestName,
-                            color = Color.White,
-                            fontSize = 14.5.sp,
+                            color = Color(0xFFECEFF4),
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1205,7 +1330,7 @@ private fun ReceiptSectionCard(
                             Text(
                                 text = "@${member.username}",
                                 color = ActionMuted,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1215,7 +1340,7 @@ private fun ReceiptSectionCard(
                     Text(
                         text = timestampSelector(member),
                         color = ActionMuted,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                     )
                 }
             }

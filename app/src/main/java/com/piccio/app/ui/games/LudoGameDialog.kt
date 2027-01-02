@@ -67,6 +67,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.piccio.app.core.di.AppContainer
 import com.piccio.app.core.games.LudoPlayerDto
 import com.piccio.app.ui.theme.PiccioColors
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -133,11 +134,29 @@ fun LudoGameDialog(
     var diceSpinKey by remember { mutableStateOf(0) }
 
     // Automatically select the first open team color if our preferred color is taken in a waiting lobby
-    LaunchedEffect(takenColors, game?.phase) {
-        if (game?.phase == "waiting" && myPlayer == null && selectedColor in takenColors) {
+    LaunchedEffect(takenColors, game?.phase, myPlayer?.color) {
+        if (myPlayer != null) {
+            selectedColor = myPlayer.color.lowercase()
+        } else if (game?.phase == "waiting" && selectedColor in takenColors) {
             LUDO_TEAM_COLORS.firstOrNull { it !in takenColors }?.let { selectedColor = it }
         }
     }
+
+    // Auto-resync watchdog: if turn_deadline_ms expires without a pushed ludo.state update,
+    // re-request ludo.sync so neither player ever stays stuck waiting for the other.
+    LaunchedEffect(game?.phase, game?.turnUserId, game?.turnDeadlineMs, game?.awaitingMove) {
+        val g = game ?: return@LaunchedEffect
+        val deadline = g.turnDeadlineMs ?: return@LaunchedEffect
+        if (g.phase != "playing") return@LaunchedEffect
+        val waitMs = (deadline - System.currentTimeMillis()).coerceAtLeast(0L) + 1_200L
+        delay(waitMs)
+        repeat(6) {
+            container.gameEngine.ludoSync(peerUserId, groupId)
+            delay(2_500L)
+        }
+    }
+
+    val boardPerspectiveColor = myPlayer?.color ?: selectedColor
 
     val canMoveTokenIndices = remember(isMyTurn, game?.awaitingMove, game?.lastDice, myPlayer?.tokens) {
         if (!isMyTurn || game?.awaitingMove != true || myPlayer == null) {
@@ -285,10 +304,11 @@ fun LudoGameDialog(
                 }
             }
 
-            // Clean Compact 15x15 Ludo Board (leaves comfortable room below for Dice + Live Sliding Chat)
+            // Clean Compact 15x15 Ludo Board (always rotated so YOUR color sits at Bottom-Left!)
             YallaLudoBoardCanvas(
                 players = game?.players.orEmpty(),
                 myUserId = myId,
+                bottomLeftColor = boardPerspectiveColor,
                 movableTokenIndices = canMoveTokenIndices,
                 onTapMyToken = { tokenIdx ->
                     container.gameEngine.ludoMove(peerUserId, groupId, tokenIdx)
@@ -314,7 +334,7 @@ fun LudoGameDialog(
                     Text(
                         text = when {
                             isJoining -> "Pick an available color to join"
-                            alreadyJoinedWaiting -> "Available colors for other players"
+                            alreadyJoinedWaiting -> if (myPlayer?.ready == true) "Unready to switch your color" else "Tap any available color to switch"
                             else -> "Choose your color"
                         },
                         color = Color(0xFF9EA6B4),
@@ -329,9 +349,11 @@ fun LudoGameDialog(
                             val takenBy = if (game?.phase == "waiting") {
                                 game.players.firstOrNull { it.color.equals(colorKey, ignoreCase = true) }
                             } else null
-                            val isTaken = takenBy != null
                             val isMyColor = alreadyJoinedWaiting && myPlayer?.color.equals(colorKey, ignoreCase = true)
-                            val isSelected = (!alreadyJoinedWaiting && selectedColor == colorKey && !isTaken) || isMyColor
+                            val isTakenByOther = takenBy != null && !isMyColor
+                            val isSelected = (!alreadyJoinedWaiting && selectedColor == colorKey && !isTakenByOther) || isMyColor
+                            val canSwitchWhileJoined = alreadyJoinedWaiting && myPlayer?.ready != true && !isTakenByOther && !isMyColor
+                            val canPick = (!alreadyJoinedWaiting && !isTakenByOther) || canSwitchWhileJoined
                             val teamColor = ludoColor(colorKey)
                             Row(
                                 modifier = Modifier
@@ -341,16 +363,21 @@ fun LudoGameDialog(
                                     .background(
                                         when {
                                             isSelected -> teamColor.copy(alpha = 0.28f)
-                                            isTaken -> Color(0xFF141922)
+                                            isTakenByOther -> Color(0xFF141922)
                                             else -> Color(0xFF182234)
                                         },
                                     )
                                     .border(
                                         width = if (isSelected) 1.4.dp else 0.6.dp,
-                                        color = if (isSelected) teamColor else Color.White.copy(alpha = if (isTaken) 0.05f else 0.14f),
+                                        color = if (isSelected) teamColor else Color.White.copy(alpha = if (isTakenByOther) 0.05f else 0.14f),
                                         shape = RoundedCornerShape(9.dp),
                                     )
-                                    .clickable(enabled = !isTaken && !alreadyJoinedWaiting) { selectedColor = colorKey }
+                                    .clickable(enabled = canPick) {
+                                        selectedColor = colorKey
+                                        if (alreadyJoinedWaiting) {
+                                            container.gameEngine.ludoJoin(peerUserId, groupId, color = colorKey)
+                                        }
+                                    }
                                     .padding(horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
@@ -359,7 +386,7 @@ fun LudoGameDialog(
                                     modifier = Modifier
                                         .size(11.dp)
                                         .clip(CircleShape)
-                                        .background(if (isTaken && !isMyColor) teamColor.copy(alpha = 0.30f) else teamColor),
+                                        .background(if (isTakenByOther) teamColor.copy(alpha = 0.30f) else teamColor),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (isSelected) {
@@ -369,7 +396,7 @@ fun LudoGameDialog(
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = colorKey.replaceFirstChar { it.uppercase() },
-                                    color = if (isTaken && !isMyColor) Color(0xFF555E6F) else Color.White,
+                                    color = if (isTakenByOther) Color(0xFF555E6F) else Color.White,
                                     fontSize = 11.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1,
@@ -507,10 +534,12 @@ fun LudoGameDialog(
 internal fun YallaLudoBoardCanvas(
     players: List<LudoPlayerDto>,
     myUserId: String?,
+    bottomLeftColor: String = "blue",
     movableTokenIndices: Set<Int>,
     onTapMyToken: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val cwSteps = remember(bottomLeftColor) { ludoRotationStepsForBottomLeft(bottomLeftColor) }
     val pulseTransition = rememberInfiniteTransition(label = "ludo_pulse")
     val pulseScale by pulseTransition.animateFloat(
         initialValue = 0.92f,
@@ -522,10 +551,11 @@ internal fun YallaLudoBoardCanvas(
         label = "pulse_scale",
     )
 
-    // Smooth animated coordinates for every pawn across all 4 teams
+    // Smooth animated coordinates for every pawn across all 4 teams (rotated so bottomLeftColor is at Bottom-Left)
     val animatedCoords = players.associate { p ->
         val coords = p.tokens.mapIndexed { tIdx, step ->
-            val (targetR, targetC) = tokenGridCoord(p.color, p.startOffset, tIdx, step)
+            val (rawR, rawC) = tokenGridCoord(p.color, p.startOffset, tIdx, step)
+            val (targetR, targetC) = rotateLudoCell(rawR, rawC, cwSteps)
             val animR by animateFloatAsState(
                 targetValue = targetR,
                 animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
@@ -542,12 +572,13 @@ internal fun YallaLudoBoardCanvas(
     }
 
     // Group pawns sharing the same on-board cell so 2+ pawns render cleanly smaller & side-by-side
-    val stackLayouts: Map<Pair<String, Int>, Triple<Float, Float, Float>> = remember(players) {
+    val stackLayouts: Map<Pair<String, Int>, Triple<Float, Float, Float>> = remember(players, cwSteps) {
         val buckets = LinkedHashMap<Pair<Int, Int>, MutableList<Pair<String, Int>>>()
         players.forEach { p ->
             p.tokens.forEachIndexed { tIdx, step ->
                 if (step >= 0) {
-                    val (tr, tc) = tokenGridCoord(p.color, p.startOffset, tIdx, step)
+                    val (rawR, rawC) = tokenGridCoord(p.color, p.startOffset, tIdx, step)
+                    val (tr, tc) = rotateLudoCell(rawR, rawC, cwSteps)
                     val key = (tr * 10f).toInt() to (tc * 10f).toInt()
                     buckets.getOrPut(key) { mutableListOf() }.add(p.userId to tIdx)
                 }
@@ -596,7 +627,7 @@ internal fun YallaLudoBoardCanvas(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(players, myUserId, movableTokenIndices, stackLayouts) {
+                .pointerInput(players, myUserId, movableTokenIndices, stackLayouts, cwSteps) {
             detectTapGestures { tap ->
                 if (myUserId == null || movableTokenIndices.isEmpty()) return@detectTapGestures
                 val me = players.firstOrNull { it.userId == myUserId } ?: return@detectTapGestures
@@ -605,7 +636,8 @@ internal fun YallaLudoBoardCanvas(
                 var bestDist = cell * 1.15f
                 me.tokens.forEachIndexed { tIdx, step ->
                     if (tIdx !in movableTokenIndices) return@forEachIndexed
-                    val (r, c) = tokenGridCoord(me.color, me.startOffset, tIdx, step)
+                    val (rawR, rawC) = tokenGridCoord(me.color, me.startOffset, tIdx, step)
+                    val (r, c) = rotateLudoCell(rawR, rawC, cwSteps)
                     val (dx, dy, _) = stackLayouts[me.userId to tIdx] ?: Triple(0f, 0f, 1f)
                     val cx = (c + 0.5f + dx) * cell
                     val cy = (r + 0.5f + dy) * cell
@@ -626,25 +658,30 @@ internal fun YallaLudoBoardCanvas(
         val green = Color(0xFF28A745)
         val yellow = Color(0xFFF5B700)
         val blue = Color(0xFF0A84FF)
+        val naturalOrder = listOf(red, green, yellow, blue)
+        val tlColor = naturalOrder[(0 - cwSteps + 4) % 4]
+        val trColor = naturalOrder[(1 - cwSteps + 4) % 4]
+        val brColor = naturalOrder[(2 - cwSteps + 4) % 4]
+        val blColor = naturalOrder[(3 - cwSteps + 4) % 4]
 
         // Cream cross track base
         drawRect(YallaTileLight, Offset.Zero, size)
 
-        // 4 Vibrant Yalla Ludo Home Yards (6x6 corners) with glossy white inner docks
-        drawHomeYard(Offset(0f, 0f), cell, red)
-        drawHomeYard(Offset(9 * cell, 0f), cell, green)
-        drawHomeYard(Offset(9 * cell, 9 * cell), cell, yellow)
-        drawHomeYard(Offset(0f, 9 * cell), cell, blue)
+        // 4 Vibrant Home Yards rotated so YOUR selected color sits at Bottom-Left
+        drawHomeYard(Offset(0f, 0f), cell, tlColor)
+        drawHomeYard(Offset(9 * cell, 0f), cell, trColor)
+        drawHomeYard(Offset(9 * cell, 9 * cell), cell, brColor)
+        drawHomeYard(Offset(0f, 9 * cell), cell, blColor)
 
         // Colored Start Squares (indices 0=red, 13=green, 26=yellow, 39=blue)
         val startSquareColors = mapOf(0 to red, 13 to green, 26 to yellow, 39 to blue)
 
-        // Colored 5-cell Home Corridors (steps 51..55)
+        // Colored 5-cell Home Corridors (rotated with the 4 corners)
         for (i in 1..5) {
-            drawRect(red, Offset(i * cell, 7 * cell), Size(cell, cell))
-            drawRect(green, Offset(7 * cell, i * cell), Size(cell, cell))
-            drawRect(yellow, Offset((14 - i) * cell, 7 * cell), Size(cell, cell))
-            drawRect(blue, Offset(7 * cell, (14 - i) * cell), Size(cell, cell))
+            drawRect(tlColor, Offset(i * cell, 7 * cell), Size(cell, cell))
+            drawRect(trColor, Offset(7 * cell, i * cell), Size(cell, cell))
+            drawRect(brColor, Offset((14 - i) * cell, 7 * cell), Size(cell, cell))
+            drawRect(blColor, Offset(7 * cell, (14 - i) * cell), Size(cell, cell))
 
             drawRect(Color.White.copy(alpha = 0.55f), Offset(i * cell, 7 * cell), Size(cell, cell), style = lineStroke)
             drawRect(Color.White.copy(alpha = 0.55f), Offset(7 * cell, i * cell), Size(cell, cell), style = lineStroke)
@@ -652,8 +689,9 @@ internal fun YallaLudoBoardCanvas(
             drawRect(Color.White.copy(alpha = 0.55f), Offset(7 * cell, (14 - i) * cell), Size(cell, cell), style = lineStroke)
         }
 
-        // Outer 52-cell track + Safe Stars + Start Highlights
-        LUDO_OUTER_TRACK.forEachIndexed { idx, (r, c) ->
+        // Outer 52-cell track + Safe Stars + Start Highlights (rotated rigidly)
+        LUDO_OUTER_TRACK.forEachIndexed { idx, (rawR, rawC) ->
+            val (r, c) = rotateLudoCell(rawR.toFloat(), rawC.toFloat(), cwSteps)
             val topLeft = Offset(c * cell, r * cell)
             val startCol = startSquareColors[idx]
             if (startCol != null) {
@@ -673,17 +711,17 @@ internal fun YallaLudoBoardCanvas(
             }
         }
 
-        // Center 3x3 Finish Crown Triangles
+        // Center 3x3 Finish Crown Triangles (rotated so YOUR team's triangle is at Bottom)
         val cx = 7.5f * cell
         val cy = 7.5f * cell
         val left = 6 * cell
         val right = 9 * cell
         val top = 6 * cell
         val bottom = 9 * cell
-        drawPath(Path().apply { moveTo(left, top); lineTo(cx, cy); lineTo(left, bottom); close() }, red)
-        drawPath(Path().apply { moveTo(left, top); lineTo(right, top); lineTo(cx, cy); close() }, green)
-        drawPath(Path().apply { moveTo(right, top); lineTo(right, bottom); lineTo(cx, cy); close() }, yellow)
-        drawPath(Path().apply { moveTo(left, bottom); lineTo(right, bottom); lineTo(cx, cy); close() }, blue)
+        drawPath(Path().apply { moveTo(left, top); lineTo(cx, cy); lineTo(left, bottom); close() }, tlColor)
+        drawPath(Path().apply { moveTo(left, top); lineTo(right, top); lineTo(cx, cy); close() }, trColor)
+        drawPath(Path().apply { moveTo(right, top); lineTo(right, bottom); lineTo(cx, cy); close() }, brColor)
+        drawPath(Path().apply { moveTo(left, bottom); lineTo(right, bottom); lineTo(cx, cy); close() }, blColor)
         drawRect(YallaGoldDark, Offset(left, top), Size(3 * cell, 3 * cell), style = Stroke(width = 1.5.dp.toPx()))
         drawFivePointStar(Offset(cx, cy), cell * 0.45f, cell * 0.21f, Color.White.copy(alpha = 0.92f))
 
@@ -849,6 +887,20 @@ internal fun YallaPipDice(
             }
         }
     }
+}
+
+private fun ludoRotationStepsForBottomLeft(color: String): Int = when (color.lowercase()) {
+    "blue" -> 0    // Blue natively sits at Bottom-Left
+    "yellow" -> 1  // 90° CW puts Yellow at Bottom-Left
+    "green" -> 2   // 180° puts Green at Bottom-Left
+    else -> 3      // 270° CW (90° CCW) puts Red at Bottom-Left
+}
+
+private fun rotateLudoCell(r: Float, c: Float, cwSteps: Int): Pair<Float, Float> = when (cwSteps and 3) {
+    1 -> c to (14f - r)
+    2 -> (14f - r) to (14f - c)
+    3 -> (14f - c) to r
+    else -> r to c
 }
 
 private fun tokenGridCoord(color: String, startOffset: Int, tokenIdx: Int, step: Int): Pair<Float, Float> {

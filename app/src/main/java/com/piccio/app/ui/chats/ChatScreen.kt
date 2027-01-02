@@ -16,6 +16,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -24,6 +26,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,6 +81,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PhotoCamera
@@ -94,6 +101,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -118,6 +126,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -131,6 +140,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -416,6 +426,9 @@ fun ChatScreen(
     var pendingDeleteMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var messageInfoTarget by remember { mutableStateOf<ChatMessage?>(null) }
     var reactionsDetailTarget by remember { mutableStateOf<Pair<String, String?>?>(null) }
+    var highlightedMessageId by remember(conversationId) { mutableStateOf<String?>(null) }
+    var highlightPulseSeq by remember(conversationId) { mutableIntStateOf(0) }
+    var highlightJob by remember(conversationId) { mutableStateOf<Job?>(null) }
     var peerUsername by remember(peerUserId) { mutableStateOf<String?>(null) }
     var previewPhoto by remember { mutableStateOf<Pair<File, ChatMessage>?>(null) }
     val currentUserId = container.vault.currentUser?.id
@@ -1042,13 +1055,84 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     var initialScrollDone by remember(conversationId) { mutableStateOf(false) }
     val newestKey = listItems.firstOrNull()?.key
-    LaunchedEffect(conversationId, newestKey) {
+    val showScrollToBottom by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex >= 2 ||
+                (listState.firstVisibleItemIndex == 1 && listState.firstVisibleItemScrollOffset > 220)
+        }
+    }
+    var unreadBelowCount by remember(conversationId) { mutableIntStateOf(0) }
+    var seenMessageCount by remember(conversationId) { mutableIntStateOf(0) }
+    LaunchedEffect(showScrollToBottom) {
+        if (!showScrollToBottom) unreadBelowCount = 0
+    }
+    LaunchedEffect(conversationId, newestKey, messages.size) {
         if (listItems.isEmpty()) return@LaunchedEffect
+        val prevCount = seenMessageCount
+        seenMessageCount = messages.size
         if (!initialScrollDone) {
             initialScrollDone = true
             listState.scrollToItem(0)
         } else if (listState.firstVisibleItemIndex <= 2) {
             listState.animateScrollToItem(0)
+        } else if (prevCount > 0 && messages.size > prevCount) {
+            val delta = messages.size - prevCount
+            val lastIncoming = messages.lastOrNull()?.isOutgoing == false
+            if (lastIncoming) {
+                unreadBelowCount += delta
+            }
+        }
+    }
+
+    fun jumpAndHighlightMessage(
+        refId: String,
+        fallbackSenderId: String? = null,
+        fallbackPreview: String? = null,
+        beforeTimestampMs: Long? = null,
+        excludeMsgId: String? = null,
+    ) {
+        var idx = listItems.indexOfFirst {
+            it is ChatListItem.MsgItem &&
+                it.message.id != excludeMsgId &&
+                (it.message.id == refId || it.message.clientMsgId == refId)
+        }
+        if (idx < 0 && !fallbackSenderId.isNullOrBlank()) {
+            val norm = fallbackPreview.orEmpty().trim()
+            idx = listItems.indexOfFirst { item ->
+                item is ChatListItem.MsgItem &&
+                    item.message.id != excludeMsgId &&
+                    item.message.senderUserId == fallbackSenderId &&
+                    (beforeTimestampMs == null || item.message.createdAtMs <= beforeTimestampMs) &&
+                    (norm.isEmpty() ||
+                        item.message.previewText.trim().equals(norm, ignoreCase = true) ||
+                        item.message.previewText.trim().startsWith(norm, ignoreCase = true) ||
+                        norm.startsWith(item.message.previewText.trim(), ignoreCase = true))
+            }
+        }
+        if (idx < 0) {
+            onShowMessage("Original message not found")
+            return
+        }
+        val targetMsgId = (listItems[idx] as ChatListItem.MsgItem).message.id
+        highlightJob?.cancel()
+        highlightJob = scope.launch {
+            val layoutInfo = listState.layoutInfo
+            val viewportH = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(300)
+            val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == idx }
+            val fullyOnScreen = visibleItem != null &&
+                visibleItem.offset >= 20 &&
+                (visibleItem.offset + visibleItem.size) <= (viewportH - 20)
+            if (!fullyOnScreen) {
+                val centerOffset = -(viewportH / 3)
+                runCatching { listState.animateScrollToItem(idx, scrollOffset = centerOffset) }
+                    .onFailure { listState.animateScrollToItem(idx) }
+            }
+            highlightedMessageId = targetMsgId
+            highlightPulseSeq += 1
+            delay(1550L)
+            if (highlightedMessageId == targetMsgId) {
+                highlightedMessageId = null
+            }
         }
     }
 
@@ -1368,13 +1452,10 @@ fun ChatScreen(
                     .fillMaxWidth()
                     .background(Color(0xFF131720))
                     .clickable {
-                        val idx = listItems.indexOfFirst {
-                            it is ChatListItem.MsgItem &&
-                                (it.message.id == pin.messageId || it.message.clientMsgId == pin.messageId)
-                        }
-                        if (idx >= 0) {
-                            scope.launch { listState.animateScrollToItem(idx) }
-                        }
+                        jumpAndHighlightMessage(
+                            refId = pin.messageId,
+                            fallbackPreview = pin.preview,
+                        )
                     }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1532,6 +1613,14 @@ fun ChatScreen(
                                             keyboardController?.show()
                                         }
                                     },
+                                    onSwipeInfo = {
+                                        if (msg.isOutgoing && !msg.isDeleted) {
+                                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                            keyboardController?.hide()
+                                            showEmojiPicker = false
+                                            messageInfoTarget = msg
+                                        }
+                                    },
                                     onLongPress = {
                                         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                                         keyboardController?.hide()
@@ -1548,14 +1637,16 @@ fun ChatScreen(
                                             else -> liveTitle
                                         }
                                     },
+                                    isHighlighted = highlightedMessageId == msg.id,
+                                    highlightPulseKey = if (highlightedMessageId == msg.id) highlightPulseSeq else 0,
                                     onTapReplyQuote = { refId ->
-                                        val idx = listItems.indexOfFirst {
-                                            it is ChatListItem.MsgItem &&
-                                                (it.message.id == refId || it.message.clientMsgId == refId)
-                                        }
-                                        if (idx >= 0) {
-                                            scope.launch { listState.animateScrollToItem(idx) }
-                                        }
+                                        jumpAndHighlightMessage(
+                                            refId = refId,
+                                            fallbackSenderId = msg.replyTo?.senderUserId,
+                                            fallbackPreview = msg.replyTo?.preview,
+                                            beforeTimestampMs = msg.createdAtMs,
+                                            excludeMsgId = msg.id,
+                                        )
                                     },
                                 )
                             }
@@ -1594,6 +1685,61 @@ fun ChatScreen(
                         }
                     }
                 }
+                }
+            }
+
+            // WhatsApp-style floating Back-to-Bottom button (bottom-right)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showScrollToBottom && voiceMode != VoiceRecMode.HOLD_RECORDING,
+                enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.85f),
+                exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.85f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 14.dp, bottom = 14.dp),
+            ) {
+                Box(contentAlignment = Alignment.TopCenter) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = if (unreadBelowCount > 0) 8.dp else 0.dp)
+                            .size(38.dp)
+                            .shadow(4.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(Color(0xEB1A1E26))
+                            .border(0.6.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                            .clickable {
+                                unreadBelowCount = 0
+                                scope.launch {
+                                    if (listState.firstVisibleItemIndex > 25) {
+                                        listState.scrollToItem(18)
+                                    }
+                                    listState.animateScrollToItem(0)
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Scroll to bottom",
+                            tint = Color(0xFFECEFF4),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    if (unreadBelowCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0xFF1E4F5E))
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (unreadBelowCount > 99) "99+" else unreadBelowCount.toString(),
+                                color = Color(0xFF5EEAD4),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -2273,7 +2419,7 @@ fun ChatScreen(
                                                 } else {
                                                     val ref = replyTarget?.let { r ->
                                                         ReplyReference(
-                                                            messageId = r.id,
+                                                            messageId = r.clientMsgId.ifBlank { r.id },
                                                             senderUserId = r.senderUserId,
                                                             preview = r.previewText.take(100),
                                                         )
@@ -2483,7 +2629,7 @@ fun ChatScreen(
         MessageActionsSheet(
             message = targetMsg,
             currentUserId = currentUserId,
-            showMessageInfo = isGroup && groupId != null,
+            showMessageInfo = targetMsg.isOutgoing && !targetMsg.isDeleted,
             canPin = allowPin,
             isPinned = isCurrentlyPinned,
             onDismiss = { selectedActionMessage = null },
@@ -2575,11 +2721,16 @@ fun ChatScreen(
         )
     }
 
-    if (isGroup && groupId != null) {
-        messageInfoTarget?.let { infoMsg ->
+    messageInfoTarget?.let { infoMsg ->
+        if (isGroup && groupId != null) {
             GroupMessageInfoSheet(
                 container = container,
                 groupId = groupId,
+                message = infoMsg,
+                onDismiss = { messageInfoTarget = null },
+            )
+        } else {
+            DmMessageInfoSheet(
                 message = infoMsg,
                 onDismiss = { messageInfoTarget = null },
             )
@@ -3119,9 +3270,12 @@ private fun LightMessageBubble(
     onOpenMedia: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onSwipeReply: () -> Unit = {},
+    onSwipeInfo: () -> Unit = {},
     onLongPress: () -> Unit,
     onOpenReactionsSheet: (String?) -> Unit,
     resolveReplySender: (String) -> String = { "Message" },
+    isHighlighted: Boolean = false,
+    highlightPulseKey: Int = 0,
     onTapReplyQuote: (String) -> Unit = {},
 ) {
     val isOut = msg.isOutgoing
@@ -3144,6 +3298,8 @@ private fun LightMessageBubble(
     val density = LocalDensity.current
     val swipeTriggerPx = remember(density) { with(density) { 54.dp.toPx() } }
     val swipeMaxPx = remember(density) { with(density) { 74.dp.toPx() } }
+    val canSwipeInfo = isOut && !msg.isDeleted
+    val minSwipePx = if (canSwipeInfo) -swipeMaxPx else 0f
     var rawSwipePx by remember(msg.id) { mutableFloatStateOf(0f) }
     var isDraggingSwipe by remember(msg.id) { mutableStateOf(false) }
     val animatedSwipePx by animateFloatAsState(
@@ -3152,26 +3308,62 @@ private fun LightMessageBubble(
         label = "swipe_reply",
     )
 
+    val highlightAlpha = remember(msg.id) { Animatable(0f) }
+    LaunchedEffect(isHighlighted, highlightPulseKey) {
+        if (isHighlighted && highlightPulseKey > 0) {
+            highlightAlpha.snapTo(0f)
+            highlightAlpha.animateTo(1f, animationSpec = tween(160))
+            delay(320L)
+            highlightAlpha.animateTo(0.42f, animationSpec = tween(180))
+            highlightAlpha.animateTo(0.95f, animationSpec = tween(160))
+            delay(280L)
+            highlightAlpha.animateTo(0f, animationSpec = tween(380))
+        } else if (!isHighlighted && highlightAlpha.value > 0f) {
+            highlightAlpha.animateTo(0f, animationSpec = tween(220))
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .drawWithContent {
+                val a = highlightAlpha.value
+                if (a > 0.005f) {
+                    drawRoundRect(
+                        color = Color(0xFF5EEAD4).copy(alpha = 0.22f * a),
+                        cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                    )
+                }
+                drawContent()
+                if (a > 0.005f) {
+                    drawRoundRect(
+                        color = Color(0xFF5EEAD4).copy(alpha = 0.14f * a),
+                        cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                    )
+                }
+            }
             .let { mod ->
                 if (!msg.isDeleted) {
-                    mod.pointerInput(msg.id) {
+                    mod.pointerInput(msg.id, canSwipeInfo) {
                         detectHorizontalDragGestures(
                             onDragStart = { isDraggingSwipe = true },
                             onHorizontalDrag = { change, dragAmount ->
-                                val next = (rawSwipePx + dragAmount).coerceIn(0f, swipeMaxPx)
-                                if (next > 0f || rawSwipePx > 0f) {
+                                val next = (rawSwipePx + dragAmount).coerceIn(minSwipePx, swipeMaxPx)
+                                if (next != 0f || rawSwipePx != 0f) {
                                     change.consume()
                                     rawSwipePx = next
                                 }
                             },
                             onDragEnd = {
-                                val fire = rawSwipePx >= swipeTriggerPx
+                                val fireReply = rawSwipePx >= swipeTriggerPx
+                                val fireInfo = canSwipeInfo && rawSwipePx <= -swipeTriggerPx
                                 isDraggingSwipe = false
                                 rawSwipePx = 0f
-                                if (fire) onSwipeReply()
+                                if (fireReply) {
+                                    onSwipeReply()
+                                } else if (fireInfo) {
+                                    onSwipeInfo()
+                                }
                             },
                             onDragCancel = {
                                 isDraggingSwipe = false
@@ -3184,22 +3376,22 @@ private fun LightMessageBubble(
                 }
             },
     ) {
-        // Peeking circular Reply indicator on left edge during swipe
-        val swipeFraction = (animatedSwipePx / swipeTriggerPx).coerceIn(0f, 1f)
-        if (swipeFraction > 0.08f) {
+        // Peeking circular Reply indicator on left edge during swipe-right
+        val replyFraction = (animatedSwipePx / swipeTriggerPx).coerceIn(0f, 1f)
+        if (replyFraction > 0.08f) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .padding(start = 6.dp)
                     .size(30.dp)
                     .graphicsLayer {
-                        alpha = swipeFraction
-                        scaleX = 0.65f + 0.35f * swipeFraction
-                        scaleY = 0.65f + 0.35f * swipeFraction
+                        alpha = replyFraction
+                        scaleX = 0.65f + 0.35f * replyFraction
+                        scaleY = 0.65f + 0.35f * replyFraction
                     }
                     .clip(CircleShape)
                     .background(
-                        if (swipeFraction >= 0.98f) ChatUiPalette.IosBlue
+                        if (replyFraction >= 0.98f) Color(0xFF1E4F5E)
                         else Color(0xCC1E2430),
                     ),
                 contentAlignment = Alignment.Center,
@@ -3207,6 +3399,35 @@ private fun LightMessageBubble(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Reply,
                     contentDescription = "Reply",
+                    tint = Color.White,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+
+        // Peeking circular Info indicator on right edge during swipe-left (iOS style)
+        val infoFraction = (-animatedSwipePx / swipeTriggerPx).coerceIn(0f, 1f)
+        if (canSwipeInfo && infoFraction > 0.08f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 6.dp)
+                    .size(30.dp)
+                    .graphicsLayer {
+                        alpha = infoFraction
+                        scaleX = 0.65f + 0.35f * infoFraction
+                        scaleY = 0.65f + 0.35f * infoFraction
+                    }
+                    .clip(CircleShape)
+                    .background(
+                        if (infoFraction >= 0.98f) Color(0xFF1E4F5E)
+                        else Color(0xCC1E2430),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = "Message Info",
                     tint = Color.White,
                     modifier = Modifier.size(17.dp),
                 )

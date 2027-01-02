@@ -176,10 +176,11 @@ fun OfflineLudoDialog(
                 }
             }
 
-            // Clean Self-Contained Square 15x15 Ludo Board (never overlaps controls!)
+            // Clean Self-Contained Square 15x15 Ludo Board (rotated so player's color sits at Bottom-Left!)
             YallaLudoBoardCanvas(
                 players = state.players,
                 myUserId = OfflineLudoEngine.HUMAN_ID,
+                bottomLeftColor = humanPlayer?.color ?: selectedColor,
                 movableTokenIndices = humanMovable,
                 onTapMyToken = { tIdx ->
                     if (tIdx in humanMovable) {

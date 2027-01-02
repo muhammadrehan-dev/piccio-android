@@ -662,6 +662,52 @@ class PiccioDatabase(
         }
     }
 
+    suspend fun resolveLocalMessageTarget(messageIdOrClientId: String): Pair<String, String?>? =
+        withContext(Dispatchers.IO) {
+            val db = ensureDb()
+            val mappedLocalId = db.rawQuery(
+                "SELECT local_msg_id FROM message_server_ids WHERE server_msg_id = ? LIMIT 1",
+                arrayOf(messageIdOrClientId),
+            ).use { if (it.moveToFirst()) it.getString(0) else null }
+            val lookupId = mappedLocalId ?: messageIdOrClientId
+            db.rawQuery(
+                "SELECT id, group_id FROM messages WHERE id = ? OR client_msg_id = ? LIMIT 1",
+                arrayOf(lookupId, lookupId),
+            ).use { c ->
+                if (!c.moveToFirst()) null
+                else c.getString(0) to (if (c.isNull(1)) null else c.getString(1))
+            }
+        }
+
+    suspend fun setAuthoritativeMessageStatus(
+        localMessageId: String,
+        newStatus: MessageStatus,
+    ) = withContext(Dispatchers.IO) {
+        val db = ensureDb()
+        val found = db.rawQuery(
+            "SELECT id, conversation_id, status FROM messages WHERE id = ? OR client_msg_id = ? LIMIT 1",
+            arrayOf(localMessageId, localMessageId),
+        ).use { c ->
+            if (!c.moveToFirst()) null
+            else Triple(c.getString(0), c.getString(1), MessageStatus.fromString(c.getString(2)))
+        } ?: return@withContext
+
+        val (rowId, convId, currentStatus) = found
+        if (currentStatus == newStatus) return@withContext
+        val cv = ContentValues().apply { put("status", newStatus.wireName) }
+        db.update("messages", cv, "id = ?", arrayOf(rowId))
+        refreshConversationLastStatus(db, convId)
+        notifyChanged()
+    }
+
+    suspend fun clearConversationUnreadCount(conversationId: String) =
+        withContext(Dispatchers.IO) {
+            val db = ensureDb()
+            val ccv = ContentValues().apply { put("unread_count", 0) }
+            db.update("conversations", ccv, "id = ?", arrayOf(conversationId))
+            notifyChanged()
+        }
+
     suspend fun updateMessageStatus(
         messageIdOrClientId: String,
         newStatus: MessageStatus,
